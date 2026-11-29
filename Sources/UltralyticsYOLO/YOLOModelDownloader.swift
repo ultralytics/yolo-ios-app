@@ -45,14 +45,8 @@ public final class YOLOModelDownloader: NSObject {
   private var currentTask: YOLOTask?
   private var originalURL: URL?
   private var isDownloading = false
-
-  private lazy var session: URLSession = {
-    URLSession(configuration: .default, delegate: self, delegateQueue: nil)
-  }()
-
-  deinit {
-    session.invalidateAndCancel()
-  }
+  /// One session per download, invalidated in `finish` so it releases this delegate.
+  private var session: URLSession?
 
   /// Downloads a YOLO model from a remote URL, with optional task tagging and progress reporting.
   ///
@@ -91,6 +85,8 @@ public final class YOLOModelDownloader: NSObject {
     self.completionHandler = completion
     self.currentTask = task
     self.originalURL = url
+    let session = URLSession(configuration: .default, delegate: self, delegateQueue: nil)
+    self.session = session
     lock.unlock()
 
     // Start download
@@ -117,8 +113,11 @@ public final class YOLOModelDownloader: NSObject {
     progressHandler = nil
     currentTask = nil
     originalURL = nil
+    let session = self.session
+    self.session = nil
     lock.unlock()
 
+    session?.finishTasksAndInvalidate()
     completionHandler?(result)
   }
 

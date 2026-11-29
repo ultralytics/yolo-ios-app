@@ -503,7 +503,7 @@ class YOLOMainTests: XCTestCase {
   }
 
   /// A QR scan takes over the camera stream: frames delivered on the camera queue go to Vision instead of the model,
-  /// and cancelling, stopping, or starting another scan completes the pending one with `nil`. The capture is never
+  /// and canceling, stopping, or starting another scan completes the pending one with `nil`. The capture is never
   /// started, because `startRunning()` blocks the simulator's camera queue for seconds.
   @MainActor
   func testVideoCaptureScansQRCodesFromCameraFrames() async throws {
@@ -517,9 +517,12 @@ class YOLOMainTests: XCTestCase {
     filter.setValue(Data(message.utf8), forKey: "inputMessage")
     let code = try XCTUnwrap(filter.outputImage).transformed(by: CGAffineTransform(scaleX: 8, y: 8))
     let frame = try makeSampleBuffer(
-      code.composited(over: CIImage(color: .white).cropped(to: code.extent.insetBy(dx: -40, dy: -40))))
+      code.composited(
+        over: CIImage(color: .white).cropped(to: code.extent.insetBy(dx: -40, dy: -40))))
     func sendFrame() {
-      capture.cameraQueue.async { capture.captureOutput(output, didOutput: frame, from: connection) }
+      capture.cameraQueue.async {
+        capture.captureOutput(output, didOutput: frame, from: connection)
+      }
     }
     func scan(_ name: String, then action: () -> Void) async throws -> Result<String?, Error> {
       let done = expectation(description: name)

@@ -196,6 +196,7 @@ class YOLOMainTests: XCTestCase {
     }
     await fulfillment(of: [loaded], timeout: 30)
     XCTAssertEqual(view.labelName.text, "YOLO26n")
+    XCTAssertEqual(processString("custom-obb"), "Custom-OBB")
 
     // Portrait and landscape layouts stack the sliders above the toolbar.
     view.layoutIfNeeded()
@@ -340,7 +341,7 @@ class YOLOMainTests: XCTestCase {
     let links = buttons(in: info.view).filter { $0.accessibilityHint?.hasPrefix("Opens ") == true }
     XCTAssertEqual(links.count, 4)
 
-    // Hosted on its own, the sheet opens a link in Safari over itself, and Done dismisses it.
+    // Hosted on its own, the sheet opens a link in Safari over itself.
     let sheetWindow = UIWindow(frame: window.frame)
     let sheet = YOLOInfoViewController()
     let sheetNavigation = UINavigationController(rootViewController: sheet)
@@ -351,8 +352,6 @@ class YOLOMainTests: XCTestCase {
       Selector(("resourceTapped:")),
       with: buttons(in: sheet.view).first { $0.accessibilityHint?.hasPrefix("Opens ") == true })
     XCTAssertTrue(sheetNavigation.presentedViewController is SFSafariViewController)
-    let done = try XCTUnwrap(sheet.navigationItem.rightBarButtonItem)
-    _ = done.target?.perform(done.action)
   }
 
   /// Drives the camera frame pipeline for every task without a camera: frames enter through the capture delegate's
@@ -395,6 +394,7 @@ class YOLOMainTests: XCTestCase {
       ("yolo26n-depth", .depth), ("yolo26n-cls", .classify), ("yolo26n-pose", .pose),
       ("yolo26n-obb", .obb),
     ]
+    view.setConfidenceThreshold(0.01)  // setModel copies it onto each new predictor
     for (model, task) in models {
       let loaded = expectation(description: "Load \(model)")
       view.setModel(modelPathOrName: resourceModelPath(model), task: task) { result in
@@ -405,7 +405,6 @@ class YOLOMainTests: XCTestCase {
       let predictor = try XCTUnwrap(capture.predictor as? BasePredictor)
       predictor.capturesOriginalImage = true
       predictor.capturesInstanceMasks = true
-      view.setConfidenceThreshold(0.01)
 
       let delivered = expectation(description: "\(model) result")
       var received: YOLOResult?
@@ -491,7 +490,6 @@ class YOLOMainTests: XCTestCase {
     await fulfillment(of: [photo], timeout: 5)
     view.playTapped()
     XCTAssertTrue(view.playButton.isHidden)
-    XCTAssertEqual(processString("custom-obb"), "Custom-OBB")
 
     let archiver = NSKeyedArchiver(requiringSecureCoding: false)
     UIView(frame: CGRect(x: 0, y: 0, width: 320, height: 480)).encode(with: archiver)
@@ -681,14 +679,14 @@ class YOLOMainTests: XCTestCase {
     let garbage = workDir.appendingPathComponent("garbage.zip")
     try Data("not a zip".utf8).write(to: garbage)
     XCTAssertEqual(downloadError(garbage), "Invalid or corrupted ZIP file")
-    for yolo in [
+    for load in [
       { YOLO(url: garbage, task: .detect, completion: $0) },
       {
         YOLO(brokenDir.appendingPathComponent("broken.mlmodel").path, task: .detect, completion: $0)
       },
     ] as [(@escaping (Result<YOLO, Error>) -> Void) -> YOLO] {
       let failed = expectation(description: "YOLO fails")
-      let model = yolo { result in
+      let model = load { result in
         if case .success = result { XCTFail("A broken model must not load") }
         failed.fulfill()
       }

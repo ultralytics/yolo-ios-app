@@ -440,7 +440,7 @@ class YOLOMainTests: XCTestCase {
     }
     XCTAssertNotEqual(view.labelFPS.text, String(format: "%.1f FPS - %.1f ms", 0.0, 0.0))
 
-    // While a QR scan is active, frames go to the scanner instead of the model; cancelling reports no code.
+    // While a QR scan is active, frames go to the scanner instead of the model; canceling reports no code.
     let cancelled = expectation(description: "QR scan cancelled")
     view.scanQRCode { result in
       XCTAssertNil(try? result.get())
@@ -607,7 +607,8 @@ class YOLOMainTests: XCTestCase {
       let url = workDir.appendingPathComponent(name)
       var zipError: NSError?
       var copyError: Error?
-      NSFileCoordinator().coordinate(readingItemAt: item, options: .forUploading, error: &zipError) {
+      NSFileCoordinator().coordinate(readingItemAt: item, options: .forUploading, error: &zipError)
+      {
         zip in
         do { try fileManager.copyItem(at: zip, to: url) } catch { copyError = error }
       }
@@ -666,12 +667,15 @@ class YOLOMainTests: XCTestCase {
     try fileManager.createDirectory(at: nestedDir, withIntermediateDirectories: true)
     try fileManager.copyItem(
       at: compiled, to: nestedDir.appendingPathComponent("yolo26n-cls.mlmodelc"))
-    let nested = try XCTUnwrap(download(zip(workDir.appendingPathComponent("nested"), as: "nested.zip"))).get()
+    let nested = try XCTUnwrap(
+      download(zip(workDir.appendingPathComponent("nested"), as: "nested.zip"))
+    ).get()
     defer { try? fileManager.removeItem(at: nested) }
     XCTAssertEqual(nested.pathExtension, "mlmodelc")
     let package = try XCTUnwrap(
       download(
-        zip(URL(fileURLWithPath: resourceModelPath("yolo26n-cls")), as: "yolo26n-cls.mlpackage.zip"))
+        zip(URL(fileURLWithPath: resourceModelPath("yolo26n-cls")), as: "yolo26n-cls.mlpackage.zip")
+      )
     ).get()
     defer { try? fileManager.removeItem(at: package) }
     XCTAssertEqual(package.pathExtension, "mlmodelc")
@@ -692,7 +696,9 @@ class YOLOMainTests: XCTestCase {
     XCTAssertEqual(downloadError(garbage), "Invalid or corrupted ZIP file")
     for yolo in [
       { YOLO(url: garbage, task: .detect, completion: $0) },
-      { YOLO(brokenDir.appendingPathComponent("broken.mlmodel").path, task: .detect, completion: $0) },
+      {
+        YOLO(brokenDir.appendingPathComponent("broken.mlmodel").path, task: .detect, completion: $0)
+      },
     ] as [(@escaping (Result<YOLO, Error>) -> Void) -> YOLO] {
       let failed = expectation(description: "YOLO fails")
       let model = yolo { result in
@@ -759,7 +765,8 @@ private func makeSampleBuffer(_ image: CIImage) throws -> CMSampleBuffer {
     attributes, &pixelBuffer)
   let buffer = try XCTUnwrap(pixelBuffer)
   BasePredictor.ciContext.render(
-    image.transformed(by: CGAffineTransform(translationX: -image.extent.minX, y: -image.extent.minY)),
+    image.transformed(
+      by: CGAffineTransform(translationX: -image.extent.minX, y: -image.extent.minY)),
     to: buffer)
   var format: CMVideoFormatDescription?
   CMVideoFormatDescriptionCreateForImageBuffer(

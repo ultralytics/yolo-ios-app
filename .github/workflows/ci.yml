@@ -60,7 +60,9 @@ jobs:
           exit 1
 
       # SDK code only: test sources and Xcode-generated model classes stay out of the report, and so does
-      # VideoCapture.swift, whose capture session needs a camera (AVCaptureDevice) the simulator doesn't have
+      # VideoCapture.swift: two thirds of it (device selection, zoom, torch, photo capture) needs a camera
+      # (AVCaptureDevice), which neither the simulator nor the hosted runner has. Its frame and QR-scan paths are
+      # tested in YOLOMainTests but not counted.
       - name: Generate Code Coverage Report
         run: |
           xcrun llvm-cov export -format=lcov -instr-profile Build/Build/ProfileData/*/Coverage.profdata \

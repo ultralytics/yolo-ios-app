@@ -502,6 +502,70 @@ class YOLOMainTests: XCTestCase {
     XCTAssertTrue(decoded.subviews.contains(decoded.toolbar))
   }
 
+  /// A QR scan takes over the camera stream: frames delivered on the camera queue go to Vision instead of the model,
+  /// and canceling, stopping, or starting another scan completes the pending one with `nil`. The capture is never
+  /// started, because `startRunning()` blocks the simulator's camera queue for seconds.
+  @MainActor
+  func testVideoCaptureScansQRCodesFromCameraFrames() async throws {
+    let capture = VideoCapture()
+    let predictor = MockPredictor()
+    capture.predictor = predictor
+    let output = AVCaptureVideoDataOutput()
+    let connection = AVCaptureConnection(inputPorts: [], output: output)
+    let message = "https://www.ultralytics.com"
+    let filter = try XCTUnwrap(CIFilter(name: "CIQRCodeGenerator"))
+    filter.setValue(Data(message.utf8), forKey: "inputMessage")
+    let code = try XCTUnwrap(filter.outputImage).transformed(by: CGAffineTransform(scaleX: 8, y: 8))
+    let frame = try makeSampleBuffer(
+      code.composited(
+        over: CIImage(color: .white).cropped(to: code.extent.insetBy(dx: -40, dy: -40))))
+    func sendFrame() {
+      capture.cameraQueue.async {
+        capture.captureOutput(output, didOutput: frame, from: connection)
+      }
+    }
+    func scan(_ name: String, then action: () -> Void) async throws -> Result<String?, Error> {
+      let done = expectation(description: name)
+      var outcome: Result<String?, Error>?
+      capture.scanQRCode { result in
+        outcome = result
+        done.fulfill()
+      }
+      action()
+      await fulfillment(of: [done], timeout: 10)
+      return try XCTUnwrap(outcome)
+    }
+
+    // The frame goes to Vision instead of the model, and canceling completes a scan the frame did not finish.
+    let decoded = try await scan("decode") {
+      sendFrame()
+      capture.cameraQueue.sync {}
+      XCTAssertFalse(predictor.isUpdating, "A frame taken by the scan must not reach the model")
+      capture.cancelQRCodeScan()
+    }
+    #if targetEnvironment(simulator)
+      // No Neural Engine: Vision's current barcode revisions throw or find nothing, depending on the runtime.
+      _ = decoded
+    #else
+      XCTAssertEqual(try decoded.get(), message)
+    #endif
+
+    let endings: [(String, () -> Void)] = [
+      ("cancel", capture.cancelQRCodeScan), ("stop", capture.stop),
+      ("replace", { capture.scanQRCode { _ in } }),
+    ]
+    for (name, end) in endings {
+      let ended = try await scan(name, then: end)
+      XCTAssertNil(try ended.get(), name)
+    }
+    capture.cancelQRCodeScan()
+
+    // With no scan pending, frames go back to model inference.
+    sendFrame()
+    capture.cameraQueue.sync {}
+    XCTAssertTrue(predictor.isUpdating)
+  }
+
   /// External displays get larger box labels and classification text, scaled to the view height.
   @MainActor
   func testYOLOViewScalesOverlaysForExternalDisplays() throws {

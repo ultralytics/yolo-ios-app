@@ -3,6 +3,7 @@
 import AVFoundation
 import CoreImage
 import CoreML
+import SafariServices
 import SwiftUI
 import UIKit
 import XCTest
@@ -336,8 +337,184 @@ class YOLOMainTests: XCTestCase {
     func buttons(in view: UIView) -> [UIButton] {
       view.subviews.flatMap { ($0 as? UIButton).map { [$0] } ?? buttons(in: $0) }
     }
-    XCTAssertEqual(
-      buttons(in: info.view).filter { $0.accessibilityHint?.hasPrefix("Opens ") == true }.count, 4)
+    let links = buttons(in: info.view).filter { $0.accessibilityHint?.hasPrefix("Opens ") == true }
+    XCTAssertEqual(links.count, 4)
+
+    // Hosted on its own, the sheet opens a link in Safari over itself, and Done dismisses it.
+    let sheetWindow = UIWindow(frame: window.frame)
+    let sheet = YOLOInfoViewController()
+    let sheetNavigation = UINavigationController(rootViewController: sheet)
+    sheetWindow.rootViewController = sheetNavigation
+    sheetWindow.makeKeyAndVisible()
+    defer { sheetWindow.isHidden = true }
+    sheet.perform(
+      Selector(("resourceTapped:")),
+      with: buttons(in: sheet.view).first { $0.accessibilityHint?.hasPrefix("Opens ") == true })
+    XCTAssertTrue(sheetNavigation.presentedViewController is SFSafariViewController)
+    let done = try XCTUnwrap(sheet.navigationItem.rightBarButtonItem)
+    _ = done.target?.perform(done.action)
+  }
+
+  /// Drives the camera frame pipeline for every task without a camera: frames enter through the capture delegate's
+  /// sample-buffer callback, run through the real predictors, and come back through VideoCapture to the view. A QR
+  /// scan reads its payload from the same callback.
+  @MainActor
+  func testYOLOViewRunsCameraFramesThroughEveryPredictor() async throws {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    let root = UIViewController()
+    window.rootViewController = root
+    window.makeKeyAndVisible()
+    defer { window.isHidden = true }
+    let view = YOLOView(frame: window.bounds)
+    root.view.addSubview(view)
+    let capture = try XCTUnwrap(
+      Mirror(reflecting: view).descendant("videoCapture") as? VideoCapture)
+    let output = AVCaptureVideoDataOutput()
+    let connection = AVCaptureConnection(inputPorts: [], output: output)
+    func send(_ image: CIImage) throws {
+      capture.captureOutput(output, didOutput: try makeSampleBuffer(image), from: connection)
+    }
+
+    // A frame of colored shapes; the low confidence threshold keeps candidates so every decoder runs.
+    let frame = CIImage(cgImage: try XCTUnwrap(makeSceneImage().cgImage))
+
+    // Predictors whose model never loaded return empty results instead of running.
+    let unloaded: [BasePredictor] = [
+      ObjectDetector(), Segmenter(), SemanticSegmenter(), DepthEstimator(), Classifier(),
+      PoseEstimator(), ObbDetector(),
+    ]
+    for predictor in unloaded {
+      let result = predictor.predictOnImage(image: frame)
+      XCTAssertTrue(result.boxes.isEmpty && result.probs == nil && result.depthMap == nil)
+      predictor.isUpdating = true
+      predictor.predict(
+        sampleBuffer: try makeSampleBuffer(frame), onResultsListener: nil, onInferenceTime: nil)
+      XCTAssertFalse(predictor.isUpdating)
+    }
+    let models: [(String, YOLOTask)] = [
+      ("yolo26n", .detect), ("yolo26n-seg", .segment), ("yolo26n-sem", .semantic),
+      ("yolo26n-depth", .depth), ("yolo26n-cls", .classify), ("yolo26n-pose", .pose),
+      ("yolo26n-obb", .obb),
+    ]
+    for (model, task) in models {
+      let loaded = expectation(description: "Load \(model)")
+      view.setModel(modelPathOrName: resourceModelPath(model), task: task) { result in
+        if case .failure(let error) = result { XCTFail("\(model) failed to load: \(error)") }
+        loaded.fulfill()
+      }
+      await fulfillment(of: [loaded], timeout: 30)
+      let predictor = try XCTUnwrap(capture.predictor as? BasePredictor)
+      predictor.capturesOriginalImage = true
+      predictor.capturesInstanceMasks = true
+      view.setConfidenceThreshold(0.01)
+
+      let delivered = expectation(description: "\(model) result")
+      var received: YOLOResult?
+      view.onDetection = { result in
+        received = result
+        delivered.fulfill()
+      }
+      try send(frame)
+      await fulfillment(of: [delivered], timeout: 30)
+      view.onDetection = nil
+      let result = try XCTUnwrap(received)
+      XCTAssertEqual(result.orig_shape, frame.extent.size, model)
+      XCTAssertNotNil(result.originalImage, model)
+      XCTAssertGreaterThan(result.speed, 0, model)
+      switch task {
+      case .detect: XCTAssertFalse(result.boxes.isEmpty)
+      case .segment:
+        XCTAssertFalse(result.boxes.isEmpty)
+        XCTAssertEqual(result.masks?.masks.count, result.boxes.count)
+      case .semantic: XCTAssertNotNil(result.semanticMask)
+      case .depth: XCTAssertNotNil(result.depthMap)
+      case .classify: XCTAssertFalse(result.probs?.top1.isEmpty ?? true)
+      case .pose: XCTAssertEqual(result.keypointsList.count, result.boxes.count)
+      case .obb: XCTAssertFalse(result.obb.isEmpty)
+      }
+
+      // The same frame as a still image takes the single-image path, which also draws an annotated copy.
+      let still = predictor.predictOnImage(image: frame)
+      XCTAssertEqual(still.orig_shape, frame.extent.size, model)
+      if task != .semantic && task != .depth { XCTAssertNotNil(still.annotatedImage, model) }
+    }
+    XCTAssertNotEqual(view.labelFPS.text, String(format: "%.1f FPS - %.1f ms", 0.0, 0.0))
+
+    // While a QR scan is active, frames go to the scanner instead of the model; cancelling reports no code.
+    let cancelled = expectation(description: "QR scan cancelled")
+    view.scanQRCode { result in
+      XCTAssertNil(try? result.get())
+      cancelled.fulfill()
+    }
+    view.onDetection = { _ in XCTFail("A frame sent while scanning must not reach the model") }
+    try await Task.sleep(nanoseconds: 200_000_000)  // the scan starts on the camera queue
+    try send(frame)
+    view.cancelQRCodeScan()
+    await fulfillment(of: [cancelled], timeout: 10)
+  }
+
+  /// Without a camera the capture controls are safe no-ops, pausing still swaps play and pause, failed loads report
+  /// errors, and a storyboard-decoded view sets itself up in `awakeFromNib`.
+  @MainActor
+  func testYOLOViewControlsWithoutACamera() async throws {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    let root = UIViewController()
+    window.rootViewController = root
+    window.makeKeyAndVisible()
+    defer { window.isHidden = true }
+    let view = YOLOView(frame: window.bounds)
+    root.view.addSubview(view)
+
+    // An empty name and a file that is not a model both fail.
+    let notAModel = FileManager.default.temporaryDirectory
+      .appendingPathComponent(UUID().uuidString).appendingPathExtension("mlmodel")
+    try Data("not a model".utf8).write(to: notAModel)
+    defer { try? FileManager.default.removeItem(at: notAModel) }
+    for path in ["", notAModel.path] {
+      let failed = expectation(description: "Load \(path) fails")
+      view.setModel(modelPathOrName: path, task: .detect) { result in
+        if case .success = result { XCTFail("\(path) must not load") }
+        failed.fulfill()
+      }
+      await fulfillment(of: [failed], timeout: 30)
+    }
+
+    view.captureSessionPreset = .hd1920x1080
+    view.setInferenceFlag(ok: true)
+    view.orientationDidChange()
+    XCTAssertFalse(view.setTorchMode(true))
+    view.perform(Selector(("torchTapped")))
+    view.perform(Selector(("lensChanged:")), with: UISegmentedControl(items: ["1"]))
+    view.pinch(UIPinchGestureRecognizer())
+    view.switchCameraTapped()
+    XCTAssertEqual(view.labelZoom.text, "1.00x")
+
+    // Pausing with no frame to capture still shows the play button; play resumes.
+    view.pauseTapped()
+    XCTAssertFalse(view.pauseButton.isEnabled)
+    let paused = XCTNSPredicateExpectation(
+      predicate: NSPredicate { _, _ in !view.playButton.isHidden }, object: nil)
+    await fulfillment(of: [paused], timeout: 5)
+    XCTAssertTrue(view.pauseButton.isHidden)
+    let photo = expectation(description: "No photo without a camera")
+    view.capturePhoto { image in
+      XCTAssertNil(image)
+      photo.fulfill()
+    }
+    await fulfillment(of: [photo], timeout: 5)
+    view.playTapped()
+    XCTAssertTrue(view.playButton.isHidden)
+    XCTAssertEqual(processString("custom-obb"), "Custom-OBB")
+
+    let archiver = NSKeyedArchiver(requiringSecureCoding: false)
+    UIView(frame: CGRect(x: 0, y: 0, width: 320, height: 480)).encode(with: archiver)
+    archiver.finishEncoding()
+    let unarchiver = try NSKeyedUnarchiver(forReadingFrom: archiver.encodedData)
+    unarchiver.requiresSecureCoding = false
+    let decoded = try XCTUnwrap(YOLOView(coder: unarchiver))
+    decoded.awakeFromNib()
+    XCTAssertEqual(decoded.boundingBoxViews.count, decoded.maxBoundingBoxViews)
+    XCTAssertTrue(decoded.subviews.contains(decoded.toolbar))
   }
 
   /// External displays get larger box labels and classification text, scaled to the view height.
@@ -417,40 +594,49 @@ class YOLOMainTests: XCTestCase {
     }
   }
 
-  /// Downloads a zipped model from a local file URL (no network), caches it, then serves the cache.
+  /// Downloads zipped models from local file URLs (no network), caches them, serves the cache, loads one into `YOLO`,
+  /// and rejects archives without a usable model.
+  @MainActor
   func testModelDownloaderCachesArchivesAndRejectsBadOnes() throws {
     let fileManager = FileManager.default
     let workDir = fileManager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try fileManager.createDirectory(at: workDir, withIntermediateDirectories: true)
     defer { try? fileManager.removeItem(at: workDir) }
 
-    // Zip a compiled test-resource model. The downloader's own compile step verifies by loading with every compute
-    // unit, which the simulator's Core ML can't do, so the archive carries the `.mlmodelc` it would produce.
-    let compiled = try MLModel.compileModel(
-      at: URL(fileURLWithPath: resourceModelPath("yolo26n-cls")))
-    defer { try? fileManager.removeItem(at: compiled) }
-    let sourceURL = workDir.appendingPathComponent("yolo26n-cls.mlmodelc.zip")
-    var zipError: NSError?
-    var copyError: Error?
-    NSFileCoordinator().coordinate(
-      readingItemAt: compiled, options: .forUploading, error: &zipError
-    ) { zip in
-      do { try fileManager.copyItem(at: zip, to: sourceURL) } catch { copyError = error }
+    func zip(_ item: URL, as name: String) -> URL {
+      let url = workDir.appendingPathComponent(name)
+      var zipError: NSError?
+      var copyError: Error?
+      NSFileCoordinator().coordinate(readingItemAt: item, options: .forUploading, error: &zipError) {
+        zip in
+        do { try fileManager.copyItem(at: zip, to: url) } catch { copyError = error }
+      }
+      XCTAssertNil(zipError)
+      XCTAssertNil(copyError)
+      return url
     }
-    XCTAssertNil(zipError)
-    XCTAssertNil(copyError)
 
+    var progress = [Double]()
     func download(_ url: URL, task: YOLOTask? = nil) -> Result<URL, Error>? {
       let done = expectation(description: "Download \(url.lastPathComponent)")
       var outcome: Result<URL, Error>?
       let downloader = YOLOModelDownloader()
-      downloader.download(from: url, task: task) { result in
+      downloader.download(from: url, task: task, progress: { progress.append($0) }) { result in
         outcome = result
         done.fulfill()
       }
       wait(for: [done], timeout: 30)
       return outcome
     }
+    func downloadError(_ url: URL) -> String? {
+      (download(url)?.failureError as? YOLOModelDownloader.DownloadError)?.errorDescription
+    }
+
+    // Zip a compiled test-resource model, the `.mlmodelc` form the downloader caches as is.
+    let compiled = try MLModel.compileModel(
+      at: URL(fileURLWithPath: resourceModelPath("yolo26n-cls")))
+    defer { try? fileManager.removeItem(at: compiled) }
+    let sourceURL = zip(compiled, as: "yolo26n-cls.mlmodelc.zip")
 
     let cached = try XCTUnwrap(download(sourceURL, task: .classify)).get()
     defer { try? fileManager.removeItem(at: cached) }
@@ -458,17 +644,79 @@ class YOLOMainTests: XCTestCase {
     XCTAssertTrue(
       fileManager.fileExists(atPath: cached.appendingPathComponent("coremldata.bin").path))
     XCTAssertTrue(YOLOModelCache.shared.isCached(url: sourceURL, task: .classify))
+    XCTAssertEqual(progress.last, 1)
     XCTAssertEqual(try download(sourceURL, task: .classify)?.get(), cached)
 
+    // YOLO(url:) serves the cached model and runs it on CIImage-backed and SwiftUI images.
+    let loaded = expectation(description: "YOLO(url:) loads")
+    let yolo = YOLO(url: sourceURL, task: .classify, useGpu: false) { result in
+      if case .failure(let error) = result { XCTFail("YOLO(url:) failed: \(error)") }
+      loaded.fulfill()
+    }
+    wait(for: [loaded], timeout: 30)
+    let scene = makeSceneImage()
+    let ciBacked = UIImage(ciImage: CIImage(cgImage: try XCTUnwrap(scene.cgImage)))
+    XCTAssertFalse(yolo(ciBacked).probs?.top1.isEmpty ?? true)
+    if #available(iOS 16.0, *) {
+      XCTAssertFalse(yolo(Image(uiImage: scene)).probs?.top1.isEmpty ?? true)
+    }
+
+    // A model nested in subfolders is found; a package is found by its manifest and compiled.
+    let nestedDir = workDir.appendingPathComponent("nested/models", isDirectory: true)
+    try fileManager.createDirectory(at: nestedDir, withIntermediateDirectories: true)
+    try fileManager.copyItem(
+      at: compiled, to: nestedDir.appendingPathComponent("yolo26n-cls.mlmodelc"))
+    let nested = try XCTUnwrap(download(zip(workDir.appendingPathComponent("nested"), as: "nested.zip"))).get()
+    defer { try? fileManager.removeItem(at: nested) }
+    XCTAssertEqual(nested.pathExtension, "mlmodelc")
+    let package = try XCTUnwrap(
+      download(
+        zip(URL(fileURLWithPath: resourceModelPath("yolo26n-cls")), as: "yolo26n-cls.mlpackage.zip"))
+    ).get()
+    defer { try? fileManager.removeItem(at: package) }
+    XCTAssertEqual(package.pathExtension, "mlmodelc")
+
+    // Archives without a model, without ZIP structure, or missing entirely fail with a readable error.
+    let emptyDir = workDir.appendingPathComponent("empty", isDirectory: true)
+    try fileManager.createDirectory(at: emptyDir, withIntermediateDirectories: true)
+    try Data("no model here".utf8).write(to: emptyDir.appendingPathComponent("readme.txt"))
+    XCTAssertEqual(
+      downloadError(zip(emptyDir, as: "empty.zip")), "No valid model file found in archive")
+    let brokenDir = workDir.appendingPathComponent("broken", isDirectory: true)
+    try fileManager.createDirectory(at: brokenDir, withIntermediateDirectories: true)
+    try Data("not a model".utf8).write(to: brokenDir.appendingPathComponent("broken.mlmodel"))
+    XCTAssertEqual(
+      downloadError(zip(brokenDir, as: "broken.zip"))?.hasPrefix("Failed to compile model"), true)
     let garbage = workDir.appendingPathComponent("garbage.zip")
     try Data("not a zip".utf8).write(to: garbage)
+    XCTAssertEqual(downloadError(garbage), "Invalid or corrupted ZIP file")
+    for yolo in [
+      { YOLO(url: garbage, task: .detect, completion: $0) },
+      { YOLO(brokenDir.appendingPathComponent("broken.mlmodel").path, task: .detect, completion: $0) },
+    ] as [(@escaping (Result<YOLO, Error>) -> Void) -> YOLO] {
+      let failed = expectation(description: "YOLO fails")
+      let model = yolo { result in
+        if case .success = result { XCTFail("A broken model must not load") }
+        failed.fulfill()
+      }
+      wait(for: [failed], timeout: 30)
+      withExtendedLifetime(model) {}
+    }
     XCTAssertEqual(
-      (download(garbage)?.failureError as? YOLOModelDownloader.DownloadError)?.errorDescription,
-      "Invalid or corrupted ZIP file")
-    let missing = download(workDir.appendingPathComponent("missing.zip"))?.failureError
+      downloadError(workDir.appendingPathComponent("missing.zip"))?.hasPrefix("Download failed"),
+      true)
+
+    // One downloader runs one download at a time and can cancel it.
+    let busy = YOLOModelDownloader()
+    let first = expectation(description: "First download finishes")
+    busy.download(from: garbage) { _ in first.fulfill() }
+    var rejected: Error?
+    busy.download(from: garbage) { rejected = $0.failureError }
     XCTAssertEqual(
-      (missing as? YOLOModelDownloader.DownloadError)?.errorDescription?.hasPrefix(
-        "Download failed"), true)
+      (rejected as? YOLOModelDownloader.DownloadError)?.errorDescription,
+      "Download failed: A download is already in progress")
+    busy.cancelDownload()
+    wait(for: [first], timeout: 30)
   }
 
 }
@@ -483,6 +731,46 @@ extension Result {
 private func resourceModelPath(_ name: String) -> String {
   URL(fileURLWithPath: #filePath).deletingLastPathComponent()
     .appendingPathComponent("Resources/\(name).mlpackage").path
+}
+
+/// A 640x480 frame of colored shapes, so models see edges and regions rather than a flat color.
+private func makeSceneImage() -> UIImage {
+  let format = UIGraphicsImageRendererFormat()
+  format.scale = 1
+  return UIGraphicsImageRenderer(size: CGSize(width: 640, height: 480), format: format).image {
+    context in
+    UIColor.darkGray.setFill()
+    context.fill(CGRect(x: 0, y: 0, width: 640, height: 480))
+    UIColor.systemRed.setFill()
+    context.cgContext.fillEllipse(in: CGRect(x: 60, y: 60, width: 160, height: 300))
+    UIColor.systemBlue.setFill()
+    context.fill(CGRect(x: 300, y: 200, width: 260, height: 120))
+    UIColor.systemYellow.setFill()
+    context.cgContext.fillEllipse(in: CGRect(x: 420, y: 40, width: 120, height: 120))
+  }
+}
+
+/// Wraps an image in a BGRA camera-style sample buffer, the input the capture delegate receives.
+private func makeSampleBuffer(_ image: CIImage) throws -> CMSampleBuffer {
+  var pixelBuffer: CVPixelBuffer?
+  let attributes = [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary
+  CVPixelBufferCreate(
+    nil, Int(image.extent.width), Int(image.extent.height), kCVPixelFormatType_32BGRA,
+    attributes, &pixelBuffer)
+  let buffer = try XCTUnwrap(pixelBuffer)
+  BasePredictor.ciContext.render(
+    image.transformed(by: CGAffineTransform(translationX: -image.extent.minX, y: -image.extent.minY)),
+    to: buffer)
+  var format: CMVideoFormatDescription?
+  CMVideoFormatDescriptionCreateForImageBuffer(
+    allocator: nil, imageBuffer: buffer, formatDescriptionOut: &format)
+  var timing = CMSampleTimingInfo(
+    duration: .invalid, presentationTimeStamp: .zero, decodeTimeStamp: .invalid)
+  var sampleBuffer: CMSampleBuffer?
+  CMSampleBufferCreateReadyWithImageBuffer(
+    allocator: nil, imageBuffer: buffer, formatDescription: try XCTUnwrap(format),
+    sampleTiming: &timing, sampleBufferOut: &sampleBuffer)
+  return try XCTUnwrap(sampleBuffer)
 }
 
 private func makeTestImage(size: CGSize, color: UIColor) -> UIImage {

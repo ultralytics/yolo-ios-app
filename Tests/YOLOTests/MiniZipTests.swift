@@ -116,6 +116,7 @@ final class MiniZipTests: XCTestCase {
 
     XCTAssertThrowsError(try MiniZip.extract(at: url, to: destination)) { error in
       XCTAssertTrue(error is MiniZip.MiniZipError, "garbage input should throw a MiniZipError")
+      XCTAssertTrue(error.localizedDescription.hasPrefix("Not a valid ZIP archive"))
     }
   }
 
@@ -195,6 +196,7 @@ final class MiniZipTests: XCTestCase {
       guard case MiniZip.MiniZipError.entryTooLarge = error else {
         return XCTFail("expected .entryTooLarge, got \(error)")
       }
+      XCTAssertTrue(error.localizedDescription.contains("possible ZIP bomb"))
     }
   }
 }

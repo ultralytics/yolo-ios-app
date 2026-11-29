@@ -29,21 +29,6 @@ public final class YOLOModelCache {
   /// Lock that serializes cache-path lookups (`getCachedModelPath`) from concurrent callers.
   private let lock = NSLock()
 
-  /// Errors that can be reported by cache operations.
-  public enum CacheError: LocalizedError {
-    case failedToCreateDirectory
-    case failedToSaveModel
-    case modelNotFound
-
-    public var errorDescription: String? {
-      switch self {
-      case .failedToCreateDirectory: return "Failed to create cache directory"
-      case .failedToSaveModel: return "Failed to save model to cache"
-      case .modelNotFound: return "Model not found in cache"
-      }
-    }
-  }
-
   private init() {
     // Create cache directory in Library/Caches/YOLOModels/ (Apple storage guidelines)
     let cachesDirectory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]

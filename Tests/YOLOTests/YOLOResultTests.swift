@@ -115,6 +115,15 @@ class YOLOResultTests: XCTestCase {
     XCTAssertEqual(polygon.count, 4)
     XCTAssertEqual(polygon[0].x, -2, accuracy: 0.001)
     XCTAssertEqual(polygon[1].x, 2, accuracy: 0.001)
+
+    // Normalized boxes rotate in pixel space: a quarter turn of a 100x20 px box in a 200x100 image spans 20x100 px.
+    let rotated = OBB(cx: 0.5, cy: 0.5, w: 0.5, h: 0.2, angle: .pi / 2)
+      .toPolygon(in: CGSize(width: 200, height: 100))
+    XCTAssertEqual(rotated.map(\.x).min() ?? 0, 0.45, accuracy: 0.001)
+    XCTAssertEqual(rotated.map(\.x).max() ?? 0, 0.55, accuracy: 0.001)
+    XCTAssertEqual(rotated.map(\.y).min() ?? 1, 0, accuracy: 0.001)
+    XCTAssertEqual(rotated.map(\.y).max() ?? 0, 1, accuracy: 0.001)
+    XCTAssertEqual(obb.toPolygon(in: .zero), polygon)
   }
 
   func testOBBArea() {

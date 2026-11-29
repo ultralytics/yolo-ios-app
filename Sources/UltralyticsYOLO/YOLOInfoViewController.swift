@@ -51,16 +51,8 @@ final class YOLOInfoViewController: UIViewController {
 
     title = "About YOLO"
     view.backgroundColor = .systemBackground
-    if #available(iOS 14.0, *) {
-      navigationItem.rightBarButtonItem = UIBarButtonItem(
-        systemItem: .done,
-        primaryAction: UIAction { [weak self] _ in
-          self?.dismiss(animated: true)
-        })
-    } else {
-      navigationItem.rightBarButtonItem = UIBarButtonItem(
-        barButtonSystemItem: .done, target: self, action: #selector(doneTapped))
-    }
+    navigationItem.rightBarButtonItem = UIBarButtonItem(
+      barButtonSystemItem: .done, target: self, action: #selector(doneTapped))
 
     let scrollView = UIScrollView()
     scrollView.alwaysBounceVertical = true
@@ -159,15 +151,7 @@ final class YOLOInfoViewController: UIViewController {
   private func resourceButton(for resource: Resource) -> UIButton {
     let button = ResourceLinkButton(type: .system)
     button.url = resource.url
-    if #available(iOS 14.0, *) {
-      button.addAction(
-        UIAction { [weak self] _ in
-          self?.open(resource.url)
-        },
-        for: .touchUpInside)
-    } else {
-      button.addTarget(self, action: #selector(resourceTapped(_:)), for: .touchUpInside)
-    }
+    button.addTarget(self, action: #selector(resourceTapped(_:)), for: .touchUpInside)
     button.backgroundColor = .secondarySystemGroupedBackground
     button.layer.cornerRadius = 8
     button.accessibilityHint = "Opens \(resource.title)"

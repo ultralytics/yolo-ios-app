@@ -46,8 +46,6 @@ jobs:
           XCODEBUILD=(xcodebuild -scheme UltralyticsYOLO -sdk iphonesimulator -derivedDataPath Build/
             -destination "$DESTINATION" -enableCodeCoverage YES IPHONEOS_DEPLOYMENT_TARGET=16.0)
 
-          # A fresh simulator's first boot spends minutes on data migration; start it now so the build overlaps it
-          xcrun simctl boot "$IOS_SIMULATOR"
           "${XCODEBUILD[@]}" build-for-testing
 
           # The simulator test runner sometimes hangs before connecting and no test runs; reboot and retry only that

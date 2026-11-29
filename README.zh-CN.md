@@ -211,7 +211,7 @@ bash scripts/download-models.sh
 ### 测试覆盖范围
 
 - **YOLO Swift Package**：包含针对模型加载、预处理、推理以及不同任务后处理流程的核心功能测试。
-- **示例应用**：包含对 UI 组件、模型集成以及示例应用中实时推理性能的测试。
+- **示例应用**：`ExampleApps/` 中的每个应用都有针对其 UI 配置的单元测试和 UI 测试 target，需在该应用的 Xcode 项目中运行。CI 不运行这些测试；`SKIP_MODEL_TESTS` 为 `true` 时，依赖模型的用例会被跳过。
 
 ### 测试文档
 

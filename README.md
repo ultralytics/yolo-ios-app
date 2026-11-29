@@ -217,7 +217,7 @@ This downloads the seven nano Core ML packages into `Tests/YOLOTests/Resources/`
 ### Test Coverage
 
 - **YOLO Swift Package**: Includes tests for core functionalities like model loading, preprocessing, inference, and postprocessing across different tasks.
-- **Example Apps**: Contains tests verifying UI components, model integration, and real-time inference performance within the sample applications.
+- **Example Apps**: Each app in `ExampleApps/` has unit and UI test targets for its UI setup, run from that app's Xcode project. CI doesn't run them, and their model-dependent cases are skipped while `SKIP_MODEL_TESTS` is `true`.
 
 ### Test Documentation
 

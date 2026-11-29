@@ -107,14 +107,14 @@ Xcode will build the package and execute all the tests defined in the `YOLOTests
 
 ### Using xcodebuild
 
-From the repository root, run:
+From the repository root, run the following, with a simulator UDID from `xcrun simctl list devices available`:
 
 ```bash
 xcodebuild \
   -scheme UltralyticsYOLO \
   -sdk iphonesimulator \
-  -destination "platform=iOS Simulator,name=iPhone 16" \
-  clean build test
+  -destination "platform=iOS Simulator,id=<SIMULATOR_UDID>" \
+  build test
 ```
 
 ## 🛠️ Troubleshooting
@@ -133,8 +133,8 @@ If you receive an error message indicating that a model file could not be found:
 
 If tests fail or you encounter other problems:
 
-1.  **Xcode Version:** Ensure your installed Xcode version supports Swift 5.10 and an iOS 16 simulator runtime.
-2.  **iOS Target:** The package's minimum deployment target is [iOS](https://www.apple.com/os/ios/) 13.0, and CI validates the test suite on an iOS 16 simulator (`IPHONEOS_DEPLOYMENT_TARGET=16.0`). Make sure your testing environment (simulator or device) runs iOS 16.0 or later for parity with CI.
+1.  **Xcode Version:** Ensure your installed Xcode version supports Swift 5.10 and has an iOS 16 or later simulator runtime.
+2.  **iOS Target:** The package's minimum deployment target is [iOS](https://www.apple.com/os/ios/) 13.0, and CI builds the test suite with `IPHONEOS_DEPLOYMENT_TARGET=16.0` and runs it on an iOS 27 simulator. Make sure your testing environment (simulator or device) runs iOS 16.0 or later.
 3.  **Framework Availability:** Confirm that the [Core ML](https://developer.apple.com/documentation/coreml) and [Vision frameworks](https://developer.apple.com/documentation/vision) are available and correctly linked in your build settings.
 4.  **Consult Logs:** Examine the detailed test logs in Xcode or the terminal output for specific error messages that can help pinpoint the issue.
 5.  **Check Ultralytics Docs:** Refer to the [Ultralytics documentation](https://docs.ultralytics.com) or the [FAQ section](https://docs.ultralytics.com/help/FAQ) for potential solutions and common issues. You might also find relevant discussions on the [Ultralytics Community Forums](https://community.ultralytics.com).

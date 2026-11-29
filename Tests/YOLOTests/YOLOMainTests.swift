@@ -203,13 +203,3 @@ class MockPredictor: Predictor, @unchecked Sendable {
     return YOLOResult(orig_shape: image.extent.size, boxes: [], speed: 0, names: labels)
   }
 }
-
-// Extension to allow creating YOLO instances without going through the full init
-extension YOLO {
-  static func __allocating_init() -> YOLO {
-    // Create a simple mock YOLO instance
-    // Note: This will actually try to initialize with an invalid path
-    // but we handle the error in the test
-    return YOLO("mock_model", task: .detect) { _ in }
-  }
-}

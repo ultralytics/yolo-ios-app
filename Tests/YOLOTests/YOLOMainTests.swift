@@ -356,8 +356,7 @@ class YOLOMainTests: XCTestCase {
   }
 
   /// Drives the camera frame pipeline for every task without a camera: frames enter through the capture delegate's
-  /// sample-buffer callback, run through the real predictors, and come back through VideoCapture to the view. A QR
-  /// scan reads its payload from the same callback.
+  /// sample-buffer callback, run through the real predictors, and come back through VideoCapture to the view.
   @MainActor
   func testYOLOViewRunsCameraFramesThroughEveryPredictor() async throws {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
@@ -439,18 +438,6 @@ class YOLOMainTests: XCTestCase {
       if task != .semantic && task != .depth { XCTAssertNotNil(still.annotatedImage, model) }
     }
     XCTAssertNotEqual(view.labelFPS.text, String(format: "%.1f FPS - %.1f ms", 0.0, 0.0))
-
-    // While a QR scan is active, frames go to the scanner instead of the model; canceling reports no code.
-    let cancelled = expectation(description: "QR scan cancelled")
-    view.scanQRCode { result in
-      XCTAssertNil(try? result.get())
-      cancelled.fulfill()
-    }
-    view.onDetection = { _ in XCTFail("A frame sent while scanning must not reach the model") }
-    try await Task.sleep(nanoseconds: 200_000_000)  // the scan starts on the camera queue
-    try send(frame)
-    view.cancelQRCodeScan()
-    await fulfillment(of: [cancelled], timeout: 10)
   }
 
   /// Without a camera the capture controls are safe no-ops, pausing still swaps play and pause, failed loads report

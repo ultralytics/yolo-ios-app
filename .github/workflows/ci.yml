@@ -59,12 +59,10 @@ jobs:
           done
           exit 1
 
-      # SDK code only: test sources and Xcode-generated model classes stay out of the report, and so does
-      # VideoCapture.swift, whose capture session needs a camera (AVCaptureDevice) the simulator doesn't have
+      # SDK code only: test sources and Xcode-generated model classes stay out of the report
       - name: Generate Code Coverage Report
         run: |
           xcrun llvm-cov export -format=lcov -instr-profile Build/Build/ProfileData/*/Coverage.profdata \
-            -ignore-filename-regex='VideoCapture\.swift$' \
             Build/Build/Products/Debug-iphonesimulator/YOLOTests.xctest/YOLOTests Sources > info.lcov
           test -s info.lcov
 

@@ -697,10 +697,18 @@ class YOLOMainTests: XCTestCase {
       downloadError(workDir.appendingPathComponent("missing.zip"))?.hasPrefix("Download failed"),
       true)
 
-    // One downloader runs one download at a time and can cancel it.
+    // One downloader runs one download at a time and can cancel it. A FIFO with no writer keeps the first download
+    // in flight until it is cancelled; opening a writer afterwards releases the reader.
+    let fifo = workDir.appendingPathComponent("pending.zip")
+    XCTAssertEqual(mkfifo(fifo.path, 0o600), 0)
+    defer { close(open(fifo.path, O_WRONLY | O_NONBLOCK)) }
     let busy = YOLOModelDownloader()
     let first = expectation(description: "First download finishes")
-    busy.download(from: garbage) { _ in first.fulfill() }
+    var firstError: Error?
+    busy.download(from: fifo) { result in
+      firstError = result.failureError
+      first.fulfill()
+    }
     var rejected: Error?
     busy.download(from: garbage) { rejected = $0.failureError }
     XCTAssertEqual(
@@ -708,6 +716,10 @@ class YOLOMainTests: XCTestCase {
       "Download failed: A download is already in progress")
     busy.cancelDownload()
     wait(for: [first], timeout: 30)
+    guard case .downloadFailed(let cause)? = firstError as? YOLOModelDownloader.DownloadError else {
+      return XCTFail("Expected a cancelled download, got \(String(describing: firstError))")
+    }
+    XCTAssertEqual((cause as? URLError)?.code, .cancelled)
   }
 
 }

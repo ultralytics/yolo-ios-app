@@ -36,7 +36,7 @@ xcodebuild -scheme UltralyticsYOLO -sdk iphonesimulator -derivedDataPath Build/ 
   IPHONEOS_DEPLOYMENT_TARGET=16.0 build test
 ```
 
-Use Xcode and an available simulator UDID; `swift test` cannot build this UIKit package. Add `-only-testing:YOLOTests/PlotTests` for focused tests. Model resources must exist even to build the test target. Camera changes need a physical device. CI's `test` job runs on the `xcode-27` runner and also builds the app for `generic/platform=iOS`, compiling the iOS 27 code; strict Periphery runs on `macos-latest` (Xcode 26), so code using iOS 27 SDK APIs must also compile there (`#if compiler(>=6.4)`); see `.github/workflows/ci.yml`. Keep `swift-tools-version: 5.10` and iOS 13 compatibility in the SDK, guarding newer APIs even though CI and the app target iOS 16.
+Use Xcode and an available simulator UDID; `swift test` cannot build this UIKit package. Add `-only-testing:YOLOTests/PlotTests` for focused tests. Model resources must exist even to build the test target. Camera changes need a physical device. CI's `test` job runs on the `xcode-27` runner, and its `device` job builds the app for `generic/platform=iOS` there, compiling the iOS 27 code; strict Periphery runs on `macos-latest` (Xcode 26), so code using iOS 27 SDK APIs must also compile there (`#if compiler(>=6.4)`); see `.github/workflows/ci.yml`. Keep `swift-tools-version: 5.10` and iOS 13 compatibility in the SDK, guarding newer APIs even though CI and the app target iOS 16.
 
 ## Where to look
 

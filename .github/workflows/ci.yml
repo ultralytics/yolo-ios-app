@@ -34,9 +34,6 @@ jobs:
           # Make download script executable and download YOLO models
           chmod +x scripts/download-models.sh && scripts/download-models.sh
 
-      - name: Install dependencies
-        run: swift package resolve
-
       - name: Build and Test
         run: |
           IOS_SIMULATOR=$(xcrun simctl list devices available | grep -E "iPhone.*" | head -1 | sed -E 's/.*\(([A-Z0-9-]+)\).*/\1/')
@@ -49,7 +46,7 @@ jobs:
           XCODEBUILD=(xcodebuild -scheme UltralyticsYOLO -sdk iphonesimulator -derivedDataPath Build/
             -destination "$DESTINATION" -enableCodeCoverage YES IPHONEOS_DEPLOYMENT_TARGET=16.0)
 
-          "${XCODEBUILD[@]}" clean build-for-testing
+          "${XCODEBUILD[@]}" build-for-testing
 
           # The simulator test runner sometimes hangs before connecting and no test runs; reboot and retry only that
           set -o pipefail
@@ -62,83 +59,14 @@ jobs:
           done
           exit 1
 
-      # The simulator SDK has no CoreAI.framework, so only a device build compiles the Core AI backend
-      - name: Build app for device
-        run: |
-          xcodebuild \
-            -project YOLOiOSApp/YOLOiOSApp.xcodeproj \
-            -scheme YOLOiOSApp \
-            -destination "generic/platform=iOS" \
-            -derivedDataPath Build/ \
-            CODE_SIGNING_ALLOWED=NO \
-            build
-
+      # SDK code only: test sources and Xcode-generated model classes stay out of the report, and so does
+      # VideoCapture.swift, whose capture session needs a camera (AVCaptureDevice) the simulator doesn't have
       - name: Generate Code Coverage Report
         run: |
-          PROFDATA_PATH=$(find Build/Build/ProfileData -name "Coverage.profdata" -type f | head -1)
-          BINARY_PATH=""
-
-          # Prioritize XCTest bundle executable for library/framework coverage
-          XCTEST_BUNDLE_PATH=$(find Build/Build/Products -path "*Debug-iphonesimulator/*.xctest" -type d | head -1)
-
-          if [ -n "$XCTEST_BUNDLE_PATH" ]; then
-            TEST_BUNDLE_NAME=$(basename "$XCTEST_BUNDLE_PATH" .xctest)
-            CANDIDATE_PATH="$XCTEST_BUNDLE_PATH/$TEST_BUNDLE_NAME"
-            if [ -f "$CANDIDATE_PATH" ]; then
-              BINARY_PATH="$CANDIDATE_PATH"
-              echo "Using XCTest executable for coverage: $BINARY_PATH"
-            fi
-          fi
-
-          # Fallback: If no XCTest executable, try to find an .app bundle executable
-          if [ -z "$BINARY_PATH" ]; then
-            echo "No .xctest executable found. Looking for an .app bundle."
-            APP_BUNDLE_PATH=$(find Build/Build/Products -path "*Debug-iphonesimulator/*.app" -not -path "*.xctest/*" -type d | head -1)
-            if [ -n "$APP_BUNDLE_PATH" ]; then
-              APP_NAME=$(basename "$APP_BUNDLE_PATH" .app)
-              # Try executable with the same name as the .app bundle or the scheme name "YOLO"
-              if [ -f "$APP_BUNDLE_PATH/$APP_NAME" ]; then
-                BINARY_PATH="$APP_BUNDLE_PATH/$APP_NAME"
-                echo "Using .app executable (derived name) for coverage: $BINARY_PATH"
-              elif [ -f "$APP_BUNDLE_PATH/YOLO" ]; then
-                BINARY_PATH="$APP_BUNDLE_PATH/YOLO"
-                echo "Using .app executable (YOLO name) for coverage: $BINARY_PATH"
-              fi
-            fi
-          fi
-
-          if [ -n "$BINARY_PATH" ] && [ -f "$BINARY_PATH" ] && [ -n "$PROFDATA_PATH" ] && [ -f "$PROFDATA_PATH" ]; then
-            echo "Generating lcov report with Binary: $BINARY_PATH and Profile Data: $PROFDATA_PATH"
-            xcrun llvm-cov export \
-              -format="lcov" \
-              -instr-profile "$PROFDATA_PATH" \
-              "$BINARY_PATH" > info.lcov
-            
-            if [ -s info.lcov ]; then
-                echo "Coverage report generated successfully: info.lcov"
-            else
-                echo "ERROR: info.lcov was generated but is empty."
-                exit 1
-            fi
-          else
-            echo "Could not generate coverage report - required binary or profdata file missing or invalid."
-            echo "Binary Path: $BINARY_PATH"
-            echo "Profdata Path: $PROFDATA_PATH"
-            exit 1
-          fi
-
-      - name: Filter Coverage Report
-        run: |
-          awk '
-            /^SF:/ {
-              file = $0
-              skip = file ~ /Build\/Build\/Intermediates\.noindex\// ||
-                file ~ /Sources\/UltralyticsYOLO\/(BoundingBoxView|VideoCapture|YOLOCamera|YOLOInfoViewController|YOLOModelDownloader|YOLOView)\.swift$/
-            }
-            !skip { print }
-            /^end_of_record/ { skip = 0 }
-          ' info.lcov > info.filtered.lcov
-          mv info.filtered.lcov info.lcov
+          xcrun llvm-cov export -format=lcov -instr-profile Build/Build/ProfileData/*/Coverage.profdata \
+            -ignore-filename-regex='VideoCapture\.swift$' \
+            Build/Build/Products/Debug-iphonesimulator/YOLOTests.xctest/YOLOTests Sources > info.lcov
+          test -s info.lcov
 
       - name: Upload to Codecov
         continue-on-error: true
@@ -150,6 +78,23 @@ jobs:
           disable_search: true
           plugins: noop
           fail_ci_if_error: false
+
+  device:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      # The simulator SDK has no CoreAI.framework, so only a device build compiles the Core AI backend
+      - name: Build app for device
+        run: |
+          xcodebuild \
+            -project YOLOiOSApp/YOLOiOSApp.xcodeproj \
+            -scheme YOLOiOSApp \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath Build/ \
+            CODE_SIGNING_ALLOWED=NO \
+            build
 
   periphery:
     runs-on: macos-latest

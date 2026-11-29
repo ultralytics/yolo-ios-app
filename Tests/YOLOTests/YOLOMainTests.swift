@@ -214,8 +214,12 @@ class YOLOMainTests: XCTestCase {
 
     let names = ["person", "car", "dog"]
     let boxes = [
-      Box(index: 0, cls: "person", conf: 0.9, xywh: .zero, xywhn: CGRect(x: 0.1, y: 0.1, width: 0.3, height: 0.5)),
-      Box(index: 1, cls: "car", conf: 0.6, xywh: .zero, xywhn: CGRect(x: 0.5, y: 0.4, width: 0.4, height: 0.3)),
+      Box(
+        index: 0, cls: "person", conf: 0.9, xywh: .zero,
+        xywhn: CGRect(x: 0.1, y: 0.1, width: 0.3, height: 0.5)),
+      Box(
+        index: 1, cls: "car", conf: 0.6, xywh: .zero,
+        xywhn: CGRect(x: 0.5, y: 0.4, width: 0.4, height: 0.3)),
     ]
     let shape = CGSize(width: 640, height: 480)
     var detect = YOLOResult(orig_shape: shape, boxes: boxes, speed: 0.01, names: names)
@@ -231,19 +235,24 @@ class YOLOMainTests: XCTestCase {
     view.task = .obb
     var obb = YOLOResult(orig_shape: shape, boxes: [], speed: 0.01, names: names)
     obb.obb = [
-      OBBResult(box: OBB(cx: 0.5, cy: 0.5, w: 0.2, h: 0.1, angle: 0.4), confidence: 0.8, cls: "car", index: 1)
+      OBBResult(
+        box: OBB(cx: 0.5, cy: 0.5, w: 0.2, h: 0.1, angle: 0.4), confidence: 0.8, cls: "car",
+        index: 1)
     ]
     view.onPredict(result: obb)
     XCTAssertFalse(view.boundingBoxViews[0].shapeLayer.isHidden)
     XCTAssertTrue(view.boundingBoxViews[1].shapeLayer.isHidden)
 
-    let maskImage = try XCTUnwrap(makeTestImage(size: CGSize(width: 4, height: 3), color: .red).cgImage)
+    let maskImage = try XCTUnwrap(
+      makeTestImage(size: CGSize(width: 4, height: 3), color: .red).cgImage)
     var segment = YOLOResult(orig_shape: shape, boxes: boxes, speed: 0.01, names: names)
     segment.masks = Masks(masks: [], combinedMask: maskImage)
     var semantic = YOLOResult(orig_shape: shape, boxes: [], speed: 0.01, names: names)
-    semantic.semanticMask = SemanticMask(classMap: [0, 1, 2, 0], width: 2, height: 2, maskImage: maskImage)
+    semantic.semanticMask = SemanticMask(
+      classMap: [0, 1, 2, 0], width: 2, height: 2, maskImage: maskImage)
     var depth = YOLOResult(orig_shape: shape, boxes: [], speed: 0.01, names: [])
-    depth.depthMap = DepthMap(values: [0, 1, 2, 3], width: 2, height: 2, minDepth: 0, maxDepth: 3, image: maskImage)
+    depth.depthMap = DepthMap(
+      values: [0, 1, 2, 3], width: 2, height: 2, minDepth: 0, maxDepth: 3, image: maskImage)
     for (task, result) in [(YOLOTask.segment, segment), (.semantic, semantic), (.depth, depth)] {
       view.task = task
       view.setupSublayers()
@@ -256,13 +265,16 @@ class YOLOMainTests: XCTestCase {
       XCTAssertEqual(maskLayer.frame.height, 480 * 844 / 640, accuracy: 0.01)
     }
     view.onPredict(result: YOLOResult(orig_shape: shape, boxes: [], speed: 0.01, names: []))
-    XCTAssertTrue(try XCTUnwrap(Mirror(reflecting: view).descendant("maskLayer") as? CALayer).isHidden)
+    XCTAssertTrue(
+      try XCTUnwrap(Mirror(reflecting: view).descendant("maskLayer") as? CALayer).isHidden)
 
     view.task = .pose
     view.setupSublayers()
     var pose = YOLOResult(orig_shape: shape, boxes: [boxes[0]], speed: 0.01, names: names)
     let points = (0..<17).map { i in (x: 0.12 + Float(i) * 0.015, y: 0.12 + Float(i) * 0.02) }  // inside the box
-    pose.keypointsList = [Keypoints(xyn: points, xy: points, conf: Array(repeating: 0.9, count: 17))]
+    pose.keypointsList = [
+      Keypoints(xyn: points, xy: points, conf: Array(repeating: 0.9, count: 17))
+    ]
     view.onPredict(result: pose)
     let poseLayer = try XCTUnwrap(Mirror(reflecting: view).descendant("poseLayer") as? CALayer)
     XCTAssertGreaterThan(poseLayer.sublayers?.count ?? 0, 17)  // keypoints plus limbs
@@ -270,11 +282,17 @@ class YOLOMainTests: XCTestCase {
     view.task = .classify
     view.setupSublayers()
     var classify = YOLOResult(orig_shape: shape, boxes: [], speed: 0.01, names: names)
-    classify.probs = Probs(top1: "dog", top5: ["dog", "car"], top1Conf: 0.75, top5Confs: [0.75, 0.2])
+    classify.probs = Probs(
+      top1: "dog", top5: ["dog", "car"], top1Conf: 0.75, top5Confs: [0.75, 0.2])
     view.onPredict(result: classify)
-    let classificationLayers = { view.layer.sublayers?.filter { $0.name == "YOLOOverlayLayer" } ?? [] }
+    let classificationLayers = {
+      view.layer.sublayers?.filter { $0.name == "YOLOOverlayLayer" } ?? []
+    }
     XCTAssertEqual(classificationLayers().count, 1)
-    XCTAssertEqual(classificationLayers().first?.sublayers?.first.flatMap { ($0 as? CATextLayer)?.string as? String }, "dog 75.0")
+    XCTAssertEqual(
+      classificationLayers().first?.sublayers?.first.flatMap {
+        ($0 as? CATextLayer)?.string as? String
+      }, "dog 75.0")
     XCTAssertEqual(delivered, 8)
 
     // Turning overlays off clears what was drawn while results keep arriving.
@@ -318,7 +336,8 @@ class YOLOMainTests: XCTestCase {
     func buttons(in view: UIView) -> [UIButton] {
       view.subviews.flatMap { ($0 as? UIButton).map { [$0] } ?? buttons(in: $0) }
     }
-    XCTAssertEqual(buttons(in: info.view).filter { $0.accessibilityHint?.hasPrefix("Opens ") == true }.count, 4)
+    XCTAssertEqual(
+      buttons(in: info.view).filter { $0.accessibilityHint?.hasPrefix("Opens ") == true }.count, 4)
   }
 
   /// External displays get larger box labels and classification text, scaled to the view height.
@@ -330,10 +349,13 @@ class YOLOMainTests: XCTestCase {
     XCTAssertEqual(view.boundingBoxViews[0].shapeLayer.lineWidth, 6)
 
     view.task = .classify
-    var classify = YOLOResult(orig_shape: CGSize(width: 224, height: 224), boxes: [], speed: 0, names: ["cat"])
+    var classify = YOLOResult(
+      orig_shape: CGSize(width: 224, height: 224), boxes: [], speed: 0, names: ["cat"])
     classify.probs = Probs(top1: "cat", top5: ["cat"], top1Conf: 0.9, top5Confs: [0.9])
     view.onPredict(result: classify)
-    let text = view.layer.sublayers?.first { $0.name == "YOLOOverlayLayer" }?.sublayers?.first as? CATextLayer
+    let text =
+      view.layer.sublayers?.first { $0.name == "YOLOOverlayLayer" }?.sublayers?.first
+      as? CATextLayer
     XCTAssertEqual(text?.fontSize ?? 0, 1080 * 0.03, accuracy: 0.01)
   }
 
@@ -347,22 +369,27 @@ class YOLOMainTests: XCTestCase {
     XCTAssertTrue(parent.sublayers?.contains(box.shapeLayer) == true)
 
     let color = ClassColor(.systemBlue)
-    box.show(frame: CGRect(x: 20, y: 30, width: 50, height: 40), label: "person 90.0", color: color, alpha: 0.8)
+    box.show(
+      frame: CGRect(x: 20, y: 30, width: 50, height: 40), label: "person 90.0", color: color,
+      alpha: 0.8)
     XCTAssertFalse(box.shapeLayer.isHidden)
     XCTAssertFalse(box.textLayer.isHidden)
     XCTAssertEqual(box.shapeLayer.opacity, 0.8, accuracy: 0.001)
-    XCTAssertEqual(box.shapeLayer.path?.boundingBox ?? .null, CGRect(x: 20, y: 30, width: 50, height: 40))
+    XCTAssertEqual(
+      box.shapeLayer.path?.boundingBox ?? .null, CGRect(x: 20, y: 30, width: 50, height: 40))
     XCTAssertLessThanOrEqual(box.textLayer.frame.maxY, 30)  // label sits above the box
     XCTAssertTrue(parent.bounds.contains(box.textLayer.frame))
 
     box.show(
-      frame: CGRect(x: 60, y: 20, width: 80, height: 20), label: "ship 70%", color: color, alpha: 0.7,
+      frame: CGRect(x: 60, y: 20, width: 80, height: 20), label: "ship 70%", color: color,
+      alpha: 0.7,
       angle: .pi / 2)
     let rotated = box.shapeLayer.path?.boundingBox ?? .null
     XCTAssertEqual(rotated.width, 20, accuracy: 0.5)
     XCTAssertEqual(rotated.height, 80, accuracy: 0.5)
 
-    box.show(frame: CGRect(x: 500, y: 500, width: 10, height: 10), label: "off", color: color, alpha: 1)
+    box.show(
+      frame: CGRect(x: 500, y: 500, width: 10, height: 10), label: "off", color: color, alpha: 1)
     XCTAssertTrue(box.textLayer.isHidden)  // a box outside the parent gets no label
     box.hide()
     XCTAssertTrue(box.shapeLayer.isHidden)
@@ -399,12 +426,15 @@ class YOLOMainTests: XCTestCase {
 
     // Zip a compiled test-resource model. The downloader's own compile step verifies by loading with every compute
     // unit, which the simulator's Core ML can't do, so the archive carries the `.mlmodelc` it would produce.
-    let compiled = try MLModel.compileModel(at: URL(fileURLWithPath: resourceModelPath("yolo26n-cls")))
+    let compiled = try MLModel.compileModel(
+      at: URL(fileURLWithPath: resourceModelPath("yolo26n-cls")))
     defer { try? fileManager.removeItem(at: compiled) }
     let sourceURL = workDir.appendingPathComponent("yolo26n-cls.mlmodelc.zip")
     var zipError: NSError?
     var copyError: Error?
-    NSFileCoordinator().coordinate(readingItemAt: compiled, options: .forUploading, error: &zipError) { zip in
+    NSFileCoordinator().coordinate(
+      readingItemAt: compiled, options: .forUploading, error: &zipError
+    ) { zip in
       do { try fileManager.copyItem(at: zip, to: sourceURL) } catch { copyError = error }
     }
     XCTAssertNil(zipError)
@@ -425,7 +455,8 @@ class YOLOMainTests: XCTestCase {
     let cached = try XCTUnwrap(download(sourceURL, task: .classify)).get()
     defer { try? fileManager.removeItem(at: cached) }
     XCTAssertEqual(cached.pathExtension, "mlmodelc")
-    XCTAssertTrue(fileManager.fileExists(atPath: cached.appendingPathComponent("coremldata.bin").path))
+    XCTAssertTrue(
+      fileManager.fileExists(atPath: cached.appendingPathComponent("coremldata.bin").path))
     XCTAssertTrue(YOLOModelCache.shared.isCached(url: sourceURL, task: .classify))
     XCTAssertEqual(try download(sourceURL, task: .classify)?.get(), cached)
 
@@ -436,9 +467,9 @@ class YOLOMainTests: XCTestCase {
       "Invalid or corrupted ZIP file")
     let missing = download(workDir.appendingPathComponent("missing.zip"))?.failureError
     XCTAssertEqual(
-      (missing as? YOLOModelDownloader.DownloadError)?.errorDescription?.hasPrefix("Download failed"), true)
+      (missing as? YOLOModelDownloader.DownloadError)?.errorDescription?.hasPrefix(
+        "Download failed"), true)
   }
-
 
 }
 

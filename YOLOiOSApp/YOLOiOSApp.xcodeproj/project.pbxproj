@@ -362,7 +362,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 8.9.23;
+				MARKETING_VERSION = 8.9.24;
 				CODE_SIGN_ENTITLEMENTS = YOLOiOSApp/YOLOiOSApp.entitlements;
 				PRODUCT_BUNDLE_IDENTIFIER = com.ultralytics.iDetection;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -390,7 +390,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 8.9.23;
+				MARKETING_VERSION = 8.9.24;
 				CODE_SIGN_ENTITLEMENTS = YOLOiOSApp/YOLOiOSApp.entitlements;
 				PRODUCT_BUNDLE_IDENTIFIER = com.ultralytics.iDetection;
 				PRODUCT_NAME = "$(TARGET_NAME)";

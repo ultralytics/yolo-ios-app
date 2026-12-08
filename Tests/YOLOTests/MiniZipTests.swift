@@ -199,4 +199,129 @@ final class MiniZipTests: XCTestCase {
       XCTAssertTrue(error.localizedDescription.contains("possible ZIP bomb"))
     }
   }
+
+  /// Writes a valid STORED ZIP with `entryCount` entries (`00000`..., ending in `last.txt` = `"ok"`).
+  /// Emits ZIP64 EOCD and locator records when `entryCount > UInt16.max`, matching Python's `zipfile`.
+  private func writeSyntheticZip(entryCount: Int) throws -> URL {
+    let fillerCount = entryCount - 1
+    let lastName = Array("last.txt".utf8)
+    let lastBody = Array("ok".utf8)
+    let lastCRC: UInt32 = 0x79dc_dd47
+
+    var data = Data()
+    data.reserveCapacity(fillerCount * 86 + 200)
+
+    func append<T: FixedWidthInteger>(_ values: T...) {
+      for value in values {
+        var little = value.littleEndian
+        withUnsafeBytes(of: &little) { data.append(contentsOf: $0) }
+      }
+    }
+
+    var lfh = [UInt8](repeating: 0, count: 35)
+    lfh[0...3] = [0x50, 0x4b, 0x03, 0x04]
+    lfh[4] = 20
+    lfh[26] = 5
+    for i in 0..<fillerCount {
+      var n = i
+      for pos in stride(from: 34, through: 30, by: -1) {
+        lfh[pos] = UInt8(48 + (n % 10))
+        n /= 10
+      }
+      data.append(contentsOf: lfh)
+    }
+
+    let lastOffset = UInt32(data.count)
+    append(UInt32(0x0403_4b50))
+    append(UInt16(20), 0, 0)
+    append(UInt32(0), lastCRC, UInt32(lastBody.count), UInt32(lastBody.count))
+    append(UInt16(lastName.count), 0)
+    data.append(contentsOf: lastName)
+    data.append(contentsOf: lastBody)
+
+    let cdOffset = UInt32(data.count)
+    var cdh = [UInt8](repeating: 0, count: 51)
+    cdh[0...3] = [0x50, 0x4b, 0x01, 0x02]
+    cdh[4] = 20
+    cdh[6] = 20
+    cdh[28] = 5
+    for i in 0..<fillerCount {
+      let off = UInt32(i * 35)
+      cdh[42] = UInt8(off & 0xFF)
+      cdh[43] = UInt8((off >> 8) & 0xFF)
+      cdh[44] = UInt8((off >> 16) & 0xFF)
+      cdh[45] = UInt8((off >> 24) & 0xFF)
+      var n = i
+      for pos in stride(from: 50, through: 46, by: -1) {
+        cdh[pos] = UInt8(48 + (n % 10))
+        n /= 10
+      }
+      data.append(contentsOf: cdh)
+    }
+
+    append(UInt32(0x0201_4b50))
+    append(UInt16(20), 20, 0, 0)
+    append(UInt32(0), lastCRC, UInt32(lastBody.count), UInt32(lastBody.count))
+    append(UInt16(lastName.count), 0, 0, 0, 0)
+    append(UInt32(0), lastOffset)
+    data.append(contentsOf: lastName)
+
+    let cdSize = UInt32(data.count) - cdOffset
+    if entryCount > Int(UInt16.max) {
+      let zip64Offset = UInt64(data.count)
+      // ZIP64 EOCD record (56 bytes) + ZIP64 EOCD locator (20 bytes).
+      append(UInt32(0x0606_4b50))
+      append(UInt64(44))
+      append(UInt16(45), 45)
+      append(UInt32(0), 0)
+      append(UInt64(entryCount), UInt64(entryCount), UInt64(cdSize), UInt64(cdOffset))
+      append(UInt32(0x0706_4b50), 0)
+      append(zip64Offset)
+      append(UInt32(1))
+    }
+
+    let eocdCount = UInt16(min(entryCount, Int(UInt16.max)))
+    append(UInt32(0x0605_4b50))
+    append(UInt16(0), 0, eocdCount, eocdCount)
+    append(cdSize, cdOffset)
+    append(UInt16(0))
+
+    let url = FileManager.default.temporaryDirectory
+      .appendingPathComponent(UUID().uuidString).appendingPathExtension("zip")
+    try data.write(to: url)
+    return url
+  }
+
+  /// A ZIP64 archive (65,536 entries with a ZIP64 EOCD locator) is rejected before iterating the
+  /// central directory instead of silently truncating to 65,535 entries.
+  func testZip64ArchiveRejected() throws {
+    let url = try writeSyntheticZip(entryCount: 65_536)
+    defer { try? FileManager.default.removeItem(at: url) }
+    let destination = FileManager.default.temporaryDirectory.appendingPathComponent(
+      UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: destination) }
+
+    XCTAssertThrowsError(try MiniZip.extract(at: url, to: destination)) { error in
+      guard case MiniZip.MiniZipError.unsupportedFeature("ZIP64") = error else {
+        return XCTFail("expected .unsupportedFeature(\"ZIP64\"), got \(error)")
+      }
+    }
+  }
+
+  /// A plain (non-ZIP64) archive with exactly 65,535 entries has `0xFFFF` in the EOCD count field
+  /// without a ZIP64 locator and must still extract all entries.
+  func testPlainArchiveWith65535EntriesExtracts() throws {
+    let url = try writeSyntheticZip(entryCount: 65_535)
+    defer { try? FileManager.default.removeItem(at: url) }
+    let destination = FileManager.default.temporaryDirectory.appendingPathComponent(
+      UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: destination) }
+
+    try MiniZip.extract(at: url, to: destination) { $0 != "last.txt" }
+    XCTAssertEqual(
+      try String(
+        contentsOf: destination.appendingPathComponent("last.txt"), encoding: .utf8),
+      "ok",
+      "65,535th entry in a plain ZIP must extract")
+  }
 }

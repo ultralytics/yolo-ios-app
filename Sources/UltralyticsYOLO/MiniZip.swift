@@ -52,6 +52,7 @@ public enum MiniZip {
 
   // ZIP record signatures (little-endian).
   private static let endOfCentralDirectorySignature: UInt32 = 0x0605_4b50
+  private static let zip64EndOfCentralDirectoryLocatorSignature: UInt32 = 0x0706_4b50
   private static let centralDirectorySignature: UInt32 = 0x0201_4b50
   private static let localFileHeaderSignature: UInt32 = 0x0403_4b50
   private static let zip64SizeSentinel: UInt32 = 0xFFFF_FFFF
@@ -125,6 +126,12 @@ public enum MiniZip {
       i -= 1
     }
     guard eocd >= 0 else { throw MiniZipError.notAZipFile }
+
+    // Reject ZIP64 archives via the 20-byte ZIP64 EOCD locator immediately preceding the EOCD rather
+    // than rejecting `entryCount == 0xFFFF` alone, since plain ZIPs can legitimately hold 65,535 entries.
+    if eocd >= 20, u32(data, eocd - 20) == zip64EndOfCentralDirectoryLocatorSignature {
+      throw MiniZipError.unsupportedFeature("ZIP64")
+    }
 
     let entryCount = Int(u16(data, eocd + 10))
     let centralDirectoryOffset = Int(u32(data, eocd + 16))

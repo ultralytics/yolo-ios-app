@@ -45,6 +45,8 @@ class PlotTests: XCTestCase {
     let colors = BasePredictor.parseColors(from: ["colors": "['#ff0000', '#00FF7F']"])
     let count = ultralyticsColors.count
 
+    XCTAssertEqual(classColor(0, colors: colors).color, colors[0].color)
+    XCTAssertEqual(classColor(1, colors: colors).color, colors[1].color)
     XCTAssertEqual(classColor(-1).color, ultralyticsColors[count - 1])
     XCTAssertEqual(classColor(-1, colors: colors).color, ultralyticsColors[count - 1])
     XCTAssertEqual(classColor(-count).color, ultralyticsColors[0])

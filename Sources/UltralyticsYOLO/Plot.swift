@@ -81,8 +81,14 @@ public struct ClassColor: @unchecked Sendable {
 private let paletteClassColors = ultralyticsColors.map(ClassColor.init)
 
 /// Class color: the model's `colors` metadata entry for `index` when it has one, else the default palette.
+/// Negative indices wrap through the default palette.
 public func classColor(_ index: Int, colors: [ClassColor] = []) -> ClassColor {
-  index < colors.count ? colors[index] : paletteClassColors[index % paletteClassColors.count]
+  if colors.indices.contains(index) {
+    return colors[index]
+  }
+  let count = paletteClassColors.count
+  let rem = index % count
+  return paletteClassColors[rem < 0 ? rem + count : rem]
 }
 
 func makeRGBAImage(

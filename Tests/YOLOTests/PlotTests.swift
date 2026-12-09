@@ -41,6 +41,19 @@ class PlotTests: XCTestCase {
     XCTAssertTrue(BasePredictor.parseColors(from: ["colors": "['#ff0000', 'red']"]).isEmpty)
   }
 
+  func testClassColorWrapsNegativeIndicesThroughDefaultPalette() {
+    let colors = BasePredictor.parseColors(from: ["colors": "['#ff0000', '#00FF7F']"])
+    let count = ultralyticsColors.count
+
+    XCTAssertEqual(classColor(-1).color, ultralyticsColors[count - 1])
+    XCTAssertEqual(classColor(-1, colors: colors).color, ultralyticsColors[count - 1])
+    XCTAssertEqual(classColor(-count).color, ultralyticsColors[0])
+    XCTAssertEqual(classColor(-count - 1).color, ultralyticsColors[count - 1])
+    XCTAssertEqual(classColor(Int.min).color, ultralyticsColors[12])
+    XCTAssertEqual(classColor(Int.min, colors: colors).color, ultralyticsColors[12])
+    XCTAssertEqual(classColor(Int.max).color, ultralyticsColors[Int.max % count])
+  }
+
   func testUIColorRGBComponentsExtension() {
     // Test UIColor RGB components extension
     let redColor = UIColor.red

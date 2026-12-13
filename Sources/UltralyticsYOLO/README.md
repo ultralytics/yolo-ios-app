@@ -35,7 +35,7 @@ The YOLO Swift Package provides an easy way to integrate Core ML- and Core AI-ex
 | iOS      | 13.0+           | Suitable for iPhone / iPad |
 
 - **Swift 5.10+**: Required for modern language features.
-- **Xcode 15.3+**: Required for Swift 5.10 (the package's `swift-tools-version`) and the modern [Swift Concurrency](https://developer.apple.com/documentation/swift/concurrency) APIs. Download from the [Apple Developer site](https://developer.apple.com/xcode/). Xcode 17 is recommended on recent macOS versions.
+- **Xcode 15.3+**: Required for Swift 5.10 (the package's `swift-tools-version`) and the modern [Swift Concurrency](https://developer.apple.com/documentation/swift/concurrency) APIs. Download from the [Apple Developer site](https://developer.apple.com/xcode/). Xcode 26 or later is recommended on recent macOS versions.
 
 ## 🚀 Installation
 

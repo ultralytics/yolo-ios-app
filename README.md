@@ -29,7 +29,7 @@
 
 ## ✨ Features
 
-- Swift and Core ML throughout, running on the Apple Neural Engine and GPU
+- Swift and Core ML throughout, running on the Apple Neural Engine
 - Opt-in Apple Core AI (`.aimodel`) models on iOS 27 and later devices; Core ML (`.mlpackage`) remains the default
 - Camera-rate (~30 FPS) real-time inference on recent iPhones — see [docs/performance.md](docs/performance.md) for on-device profiling
 - Native UI following Apple interface guidelines
@@ -99,7 +99,7 @@ Core ML (`.mlpackage`) remains the default. Core AI (`.aimodel`) is an opt-in fo
 
 ```swift
 let local = YOLO("/path/to/yolo26n.aimodel", task: .detect)
-let remote = YOLO(url: URL(string: "https://github.com/ultralytics/yolo-ios-app/releases/download/v8.3.0/yolo26n.aimodel.zip")!, task: .detect)
+let remote = YOLO(url: URL(string: "https://github.com/ultralytics/yolo-ios-app/releases/download/v8.3.0/yolo26n.aimodel.zip")!, task: .detect) { _ in }
 ```
 
 The iOS app registry is [`RemoteModels.swift`](YOLOiOSApp/YOLOiOSApp/RemoteModels.swift). It enumerates YOLO26

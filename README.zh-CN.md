@@ -29,7 +29,7 @@
 
 ## ✨ 功能特性
 
-- 全程使用 Swift 与 Core ML，运行在 Apple Neural Engine 和 GPU 上
+- 全程使用 Swift 与 Core ML，运行在 Apple Neural Engine 上
 - 可在 iOS 27 及更高版本的真机上选择启用 Apple Core AI（`.aimodel`）模型；Core ML（`.mlpackage`）仍是默认格式
 - 在最新款 iPhone 上达到相机帧率（约 30 FPS）的实时推理——设备端性能分析见 [docs/performance.md](docs/performance.md)
 - 遵循 Apple 界面规范的原生 UI
@@ -99,7 +99,7 @@ Core ML（`.mlpackage`）仍是默认格式。Core AI（`.aimodel`）是面向 i
 
 ```swift
 let local = YOLO("/path/to/yolo26n.aimodel", task: .detect)
-let remote = YOLO(url: URL(string: "https://github.com/ultralytics/yolo-ios-app/releases/download/v8.3.0/yolo26n.aimodel.zip")!, task: .detect)
+let remote = YOLO(url: URL(string: "https://github.com/ultralytics/yolo-ios-app/releases/download/v8.3.0/yolo26n.aimodel.zip")!, task: .detect) { _ in }
 ```
 
 iOS 应用的模型注册表是 [`RemoteModels.swift`](YOLOiOSApp/YOLOiOSApp/RemoteModels.swift)。它枚举了检测、分割、语义分割、深度、分类、姿态和 OBB 任务的 YOLO26 `n/s/m/l/x` 资源，并将每个模型 ID 指向 `v8.3.0` 发布版本。下表中的 Core ML 和 Core AI 列由本仓库维护；LiteRT 列概述了 Flutter 仓库的 Android 导出脚本及其发布资源。

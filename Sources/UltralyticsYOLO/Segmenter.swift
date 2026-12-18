@@ -178,56 +178,46 @@ public final class Segmenter: BasePredictor, @unchecked Sendable {
     let maskConfidenceLength = 32
     let numClasses = numFeatures - boxFeatureLength - maskConfidenceLength
 
-    // Wrapper for thread-safe results collection
-    final class ResultsWrapper: @unchecked Sendable {
-      private let lock = NSLock()
-      private(set) var results: [(CGRect, Int, Float, [Float])] = []
+    let strides = feature.strides.map { $0.intValue }
+    let featureStride = strides[1]
+    let anchorStride = strides[2]
+    let featurePointer = feature.dataPointer.assumingMemoryBound(to: Float.self)
 
-      func append(_ result: (CGRect, Int, Float, [Float])) {
-        lock.lock()
-        results.append(result)
-        lock.unlock()
+    // The same vectorized per-anchor maxima prefilter as `ObjectDetector`: only anchors that pass (or whose maximum is
+    // NaN) are decoded.
+    var maxScores = [Float](repeating: 0, count: numAnchors)
+    maxScores.withUnsafeMutableBufferPointer { maxima in
+      for c in 0..<numClasses {
+        vDSP_vmax(
+          featurePointer + (4 + c) * featureStride, vDSP_Stride(anchorStride), maxima.baseAddress!,
+          1,
+          maxima.baseAddress!, 1, vDSP_Length(numAnchors))
       }
     }
 
-    let resultsWrapper = ResultsWrapper()
-
-    let strides = feature.strides.map { $0.intValue }
-    let featureStride = strides[1]
-    let featurePointer = feature.dataPointer.assumingMemoryBound(to: Float.self)
-    let pointerWrapper = FloatPointerWrapper(featurePointer)
-
-    DispatchQueue.concurrentPerform(iterations: numAnchors) { j in
-      let anchor = pointerWrapper.pointer + j * strides[2]
-      let x = anchor[0]
-      let y = anchor[featureStride]
-      let width = anchor[2 * featureStride]
-      let height = anchor[3 * featureStride]
-
-      let boxX = CGFloat(x - width / 2)
-      let boxY = CGFloat(y - height / 2)
-      let boundingBox = CGRect(x: boxX, y: boxY, width: CGFloat(width), height: CGFloat(height))
-
+    var collectedResults: [(CGRect, Int, Float, [Float])] = []
+    for j in 0..<numAnchors where !(maxScores[j] <= confidenceThreshold) {
+      let anchor = featurePointer + j * anchorStride
       var maxClassValue: Float = 0
       var maxClassIndex: vDSP_Length = 0
       vDSP_maxvi(
         anchor + 4 * featureStride, featureStride, &maxClassValue, &maxClassIndex,
         vDSP_Length(numClasses))
+      guard maxClassValue > confidenceThreshold else { continue }
 
-      if maxClassValue > confidenceThreshold {
-        // Collect the 32 mask coefficients into a lightweight [Float] (no per-detection MLMultiArray object).
-        let maskProbsPointer = anchor + (4 + numClasses) * featureStride
-        var maskProbs = [Float](repeating: 0, count: maskConfidenceLength)
-        for i in 0..<maskConfidenceLength {
-          maskProbs[i] = maskProbsPointer[i * featureStride]
-        }
-
-        resultsWrapper.append(
-          (boundingBox, Int(maxClassIndex) / featureStride, maxClassValue, maskProbs))
-      }
+      let x = anchor[0]
+      let y = anchor[featureStride]
+      let width = anchor[2 * featureStride]
+      let height = anchor[3 * featureStride]
+      let boundingBox = CGRect(
+        x: CGFloat(x - width / 2), y: CGFloat(y - height / 2), width: CGFloat(width),
+        height: CGFloat(height))
+      // The 32 mask coefficients as a lightweight [Float] (no per-detection MLMultiArray object)
+      let maskProbsPointer = anchor + (4 + numClasses) * featureStride
+      let maskProbs = (0..<maskConfidenceLength).map { maskProbsPointer[$0 * featureStride] }
+      collectedResults.append(
+        (boundingBox, Int(maxClassIndex) / featureStride, maxClassValue, maskProbs))
     }
-
-    let collectedResults = resultsWrapper.results
 
     // Group results by class for per-class NMS
     var classBuckets: [Int: [(CGRect, Int, Float, [Float])]] = [:]
@@ -305,11 +295,4 @@ public final class Segmenter: BasePredictor, @unchecked Sendable {
     return dimensionCount
   }
 
-}
-
-final class FloatPointerWrapper: @unchecked Sendable {
-  let pointer: UnsafeMutablePointer<Float>
-  init(_ pointer: UnsafeMutablePointer<Float>) {
-    self.pointer = pointer
-  }
 }

@@ -93,85 +93,52 @@ public final class ObbDetector: BasePredictor, @unchecked Sendable {
     let numAnchors = shape[2]
     let numClasses = shape1 - 5  // (4 + numClasses + 1) = shape1
 
-    let pointer = feature.dataPointer.bindMemory(
-      to: Float.self,
-      capacity: feature.count)
+    let pointer = feature.dataPointer.bindMemory(to: Float.self, capacity: feature.count)
     let strides = feature.strides.map { $0.intValue }
     let channelStride = strides[1]
     let anchorStride = strides[2]
     let inputW = Float(modelInputSize.width)
     let inputH = Float(modelInputSize.height)
 
-    struct Detection {
-      let obb: OBB
-      let score: Float
-      let cls: Int
-    }
-
-    // Wrapper to make the detections array Sendable for Swift 6
-    struct DetectionsWrapper: @unchecked Sendable {
-      let detections: UnsafeMutablePointer<Detection?>
-    }
-
-    let pointerWrapper = FloatPointerWrapper(pointer)
-    let detectionsPtr = UnsafeMutablePointer<Detection?>.allocate(capacity: numAnchors)
-    detectionsPtr.initialize(repeating: nil, count: numAnchors)
-    defer {
-      detectionsPtr.deinitialize(count: numAnchors)
-      detectionsPtr.deallocate()
-    }
-    let detectionsWrapper = DetectionsWrapper(detections: detectionsPtr)
-
-    // 1) Parallel-extract predictions
-    DispatchQueue.concurrentPerform(iterations: numAnchors) { i in
-      let anchorOffset = i * anchorStride
-      let cx = pointerWrapper.pointer[anchorOffset] / inputW
-      let cy = pointerWrapper.pointer[channelStride + anchorOffset] / inputH
-      let w = pointerWrapper.pointer[2 * channelStride + anchorOffset] / inputW
-      let h = pointerWrapper.pointer[3 * channelStride + anchorOffset] / inputH
-
-      // Find best class & score
-      var bestScore: Float = 0
-      var bestClass: Int = 0
+    // The same vectorized per-anchor maxima prefilter as `ObjectDetector`: the strided per-anchor class scan runs only
+    // for anchors that pass (or whose maximum is NaN).
+    var maxScores = [Float](repeating: 0, count: numAnchors)
+    maxScores.withUnsafeMutableBufferPointer { maxima in
       for c in 0..<numClasses {
-        let sc = pointerWrapper.pointer[(4 + c) * channelStride + anchorOffset]
-        if sc > bestScore {
-          bestScore = sc
+        vDSP_vmax(
+          pointer + (4 + c) * channelStride, vDSP_Stride(anchorStride), maxima.baseAddress!, 1,
+          maxima.baseAddress!, 1, vDSP_Length(numAnchors))
+      }
+    }
+
+    var boxes = [OBB]()
+    var scores = [Float]()
+    var classes = [Int]()
+    for i in 0..<numAnchors where !(maxScores[i] <= confidenceThreshold) {
+      let anchorOffset = i * anchorStride
+      var bestScore: Float = 0
+      var bestClass = 0
+      for c in 0..<numClasses {
+        let score = pointer[(4 + c) * channelStride + anchorOffset]
+        if score > bestScore {
+          bestScore = score
           bestClass = c
         }
       }
-
-      // Angle is the last channel
-      let angleIndex = (4 + numClasses) * channelStride + anchorOffset
-      let angle = pointerWrapper.pointer[angleIndex]
-
-      // Threshold
-      if bestScore > confidenceThreshold {
-        let obb = OBB(cx: cx, cy: cy, w: w, h: h, angle: angle)
-        detectionsWrapper.detections[i] = Detection(obb: obb, score: bestScore, cls: bestClass)
-      }
+      guard bestScore > confidenceThreshold else { continue }
+      // The angle is the last channel
+      boxes.append(
+        OBB(
+          cx: pointer[anchorOffset] / inputW, cy: pointer[channelStride + anchorOffset] / inputH,
+          w: pointer[2 * channelStride + anchorOffset] / inputW,
+          h: pointer[3 * channelStride + anchorOffset] / inputH,
+          angle: pointer[(4 + numClasses) * channelStride + anchorOffset]))
+      scores.append(bestScore)
+      classes.append(bestClass)
     }
 
-    // Convert pointer array to Swift array
-    let rawDetections = Array(UnsafeBufferPointer(start: detectionsPtr, count: numAnchors))
-    let detections = rawDetections.compactMap { $0 }  // remove nil
-
-    // 2) Run faster OBB NMS
-    let boxes = detections.map { $0.obb }
-    let scores = detections.map { $0.score }
-    let keep = nonMaxSuppressionOBB(
-      boxes: boxes,
-      scores: scores,
-      iouThreshold: iouThreshold)
-
-    // 3) Build final
-    var results = [(box: OBB, score: Float, cls: Int)]()
-    results.reserveCapacity(keep.count)
-    for idx in keep {
-      let d = detections[idx]
-      results.append((d.obb, d.score, d.cls))
-    }
-    return results
+    let keep = nonMaxSuppressionOBB(boxes: boxes, scores: scores, iouThreshold: iouThreshold)
+    return keep.map { (boxes[$0], scores[$0], classes[$0]) }
   }
 
   /// Processes YOLO26 end2end OBB output `[1, max_det, 7]` where each detection is
@@ -267,158 +234,45 @@ public final class ObbDetector: BasePredictor, @unchecked Sendable {
 
 }
 
-/// Returns the polygon formed by clipping subjectPolygon to clipPolygon using the Sutherland–Hodgman algorithm.
-func polygonIntersection(subjectPolygon: Polygon, clipPolygon: Polygon) -> Polygon {
-  var outputList = subjectPolygon
-  let clipEdgeCount = clipPolygon.count
-
-  // Close the polygon by appending the first point so we can iterate edges easily.
-  let closedClipPolygon = clipPolygon + [clipPolygon[0]]
-
-  for i in 0..<clipEdgeCount {
-    let currentEdgeStart = closedClipPolygon[i]
-    let currentEdgeEnd = closedClipPolygon[i + 1]
-
-    let inputList = outputList
-    outputList = []
-
-    if inputList.isEmpty { break }
-
-    // Also close the input polygon for easy iteration
-    let closedInputPolygon = inputList + [inputList[0]]
-
-    for j in 0..<(closedInputPolygon.count - 1) {
-      let currentPoint = closedInputPolygon[j]
-      let nextPoint = closedInputPolygon[j + 1]
-
-      let currentInside = isInside(
-        point: currentPoint,
-        edgeStart: currentEdgeStart,
-        edgeEnd: currentEdgeEnd)
-      let nextInside = isInside(
-        point: nextPoint,
-        edgeStart: currentEdgeStart,
-        edgeEnd: currentEdgeEnd)
-
-      if currentInside && nextInside {
-        // Both inside
-        outputList.append(nextPoint)
-      } else if currentInside && !nextInside {
-        // Going outside -> compute intersection
-        if let intersec = computeIntersection(
-          p1: currentPoint,
-          p2: nextPoint,
-          clipStart: currentEdgeStart,
-          clipEnd: currentEdgeEnd)
-        {
-          outputList.append(intersec)
-        }
-      } else if !currentInside && nextInside {
-        // Going inside -> add intersection + next
-        if let intersec = computeIntersection(
-          p1: currentPoint,
-          p2: nextPoint,
-          clipStart: currentEdgeStart,
-          clipEnd: currentEdgeEnd)
-        {
-          outputList.append(intersec)
-        }
-        outputList.append(nextPoint)
-      }
-      // else both outside -> add nothing
-    }
-  }
-
-  return outputList
-}
-
-/// Returns true if `point` lies in the half-plane to the left of (or on) the directed edge `edgeStart` → `edgeEnd`.
-///
-/// Sutherland–Hodgman keeps the polygon on the left of each clip edge, assuming a clockwise clip polygon.
-func isInside(
-  point: CGPoint,
-  edgeStart: CGPoint,
-  edgeEnd: CGPoint
-) -> Bool {
-  // Sign of the 2D cross product (edgeEnd - edgeStart) x (point - edgeStart) indicates the side.
-  let cross =
-    (edgeEnd.x - edgeStart.x) * (point.y - edgeStart.y)
-    - (edgeEnd.y - edgeStart.y) * (point.x - edgeStart.x)
-  return cross >= 0
-}
-
-/// Returns the intersection point between the line segment `p1`→`p2` and the infinite line through
-/// `clipStart`→`clipEnd`, or `nil` if the lines are parallel.
-///
-/// Sutherland–Hodgman uses this in a context that already classifies endpoints as inside/outside, so `t` is not
-/// clamped to `[0, 1]`.
-func computeIntersection(
-  p1: CGPoint,
-  p2: CGPoint,
-  clipStart: CGPoint,
-  clipEnd: CGPoint
-) -> CGPoint? {
-  let x1 = p1.x
-  let y1 = p1.y
-  let x2 = p2.x
-  let y2 = p2.y
-  let x3 = clipStart.x
-  let y3 = clipStart.y
-  let x4 = clipEnd.x
-  let y4 = clipEnd.y
-
-  let denom = (x1 - x2) * (y3 - y4) - (y1 - y2) * (x3 - x4)
-  if abs(denom) < 1e-10 {
-    // Lines are parallel (or nearly so)
-    return nil
-  }
-  // Parametric intersection on p1→p2
-  let t = ((x1 - x3) * (y3 - y4) - (y1 - y3) * (x3 - x4)) / denom
-
-  let ix = x1 + t * (x2 - x1)
-  let iy = y1 + t * (y2 - y1)
-
-  return CGPoint(x: ix, y: iy)
-}
-
-func polygonArea(_ poly: Polygon) -> CGFloat {
-  guard poly.count > 2 else { return 0 }
-  var area: CGFloat = 0
-  for i in 0..<(poly.count - 1) {
-    area += poly[i].x * poly[i + 1].y - poly[i + 1].x * poly[i].y
-  }
-  // Close the polygon
-  area += poly[poly.count - 1].x * poly[0].y - poly[0].x * poly[poly.count - 1].y
-  return abs(area) * 0.5
-}
-
-/// Cached geometry (polygon, area, axis-aligned bounding box) for faster OBB IoU checks.
+/// Cached geometry of an OBB for NMS: its Gaussian (center and covariance `[[a, c], [c, b]]`) and axis-aligned bounds.
 public struct OBBInfo {
-  let polygon: Polygon  // The 4 corners in order
-  let area: CGFloat
+  let cx: Double
+  let cy: Double
+  let a: Double
+  let b: Double
+  let c: Double
   let aabb: CGRect  // Axis-aligned bounding box for quick overlap check
 
   init(_ obb: OBB) {
-    self.polygon = obb.toPolygon()
-    self.area = CGFloat(obb.area)
+    let (w2, h2) = (Double(obb.w * obb.w) / 12, Double(obb.h * obb.h) / 12)
+    let (cos, sin) = (Foundation.cos(Double(obb.angle)), Foundation.sin(Double(obb.angle)))
+    self.cx = Double(obb.cx)
+    self.cy = Double(obb.cy)
+    self.a = w2 * cos * cos + h2 * sin * sin
+    self.b = w2 * sin * sin + h2 * cos * cos
+    self.c = (w2 - h2) * cos * sin
     self.aabb = obb.toAABB()
   }
 
-  /// Returns true if the axis-aligned bounding boxes overlap. If false, IoU is 0 and the expensive polygon
-  /// intersection can be skipped.
+  /// Returns true if the axis-aligned bounding boxes overlap. If false, the IoU is at most ~0.12 (two equal boxes side
+  /// by side), below any NMS threshold, so it can be skipped.
   func aabbIntersects(with other: OBBInfo) -> Bool {
     return aabb.intersects(other.aabb)
   }
 
-  /// Computes IoU between two OBBs using their polygon intersection.
+  /// Probabilistic IoU of the two boxes' Gaussians (1 - Hellinger distance), as `batch_probiou` in Ultralytics Python.
   func iou(with other: OBBInfo) -> Float {
-    let interPoly = polygonIntersection(
-      subjectPolygon: polygon,
-      clipPolygon: other.polygon)
-    let interArea = polygonArea(interPoly)
-    let unionArea = area + other.area - interArea
-    guard unionArea > 0 else { return 0 }
-    return Float(interArea / unionArea)
+    let eps = 1e-7
+    let (a, b, c) = (self.a + other.a, self.b + other.b, self.c + other.c)
+    let det = a * b - c * c
+    let (dx, dy) = (other.cx - cx, cy - other.cy)
+    let t1 = (a * dy * dy + b * dx * dx) / (det + eps) * 0.25
+    let t2 = c * dx * dy / (det + eps) * 0.5
+    let spread =
+      max(self.a * self.b - self.c * self.c, 0) * max(other.a * other.b - other.c * other.c, 0)
+    let t3 = 0.5 * log(det / (4 * spread.squareRoot() + eps) + eps)
+    let distance = min(max(t1 + t2 + t3, eps), 80)
+    return Float(1 - (1 - exp(-distance) + eps).squareRoot())
   }
 }
 

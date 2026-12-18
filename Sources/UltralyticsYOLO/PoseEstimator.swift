@@ -117,54 +117,29 @@ public final class PoseEstimator: BasePredictor, @unchecked Sendable {
     let featureCount = shape[1] - 5
 
     // Wrapper for thread-safe collections
-    final class CollectionsWrapper: @unchecked Sendable {
-      private let lock = NSLock()
-      private(set) var boxes: [CGRect] = []
-      private(set) var scores: [Float] = []
-      private(set) var features: [[Float]] = []
-
-      func append(box: CGRect, score: Float, feature: [Float]) {
-        lock.lock()
-        boxes.append(box)
-        scores.append(score)
-        features.append(feature)
-        lock.unlock()
-      }
-    }
-
     let strides = prediction.strides.map { $0.intValue }
     let featureStride = strides[1]
     let featurePointer = prediction.dataPointer.assumingMemoryBound(to: Float.self)
-    let pointerWrapper = FloatPointerWrapper(featurePointer)
-    let collectionsWrapper = CollectionsWrapper()
+    var boxes = [CGRect]()
+    var scores = [Float]()
+    var features = [[Float]]()
 
-    DispatchQueue.concurrentPerform(iterations: numAnchors) { j in
-      let anchor = pointerWrapper.pointer + j * strides[2]
+    for j in 0..<numAnchors {
+      let anchor = featurePointer + j * strides[2]
       let confidence = anchor[4 * featureStride]
-      guard confidence > confidenceThreshold else { return }
+      guard confidence > confidenceThreshold else { continue }
 
       let x = anchor[0]
       let y = anchor[featureStride]
       let width = anchor[2 * featureStride]
       let height = anchor[3 * featureStride]
-
-      let boundingBox = CGRect(
-        x: CGFloat(x - width / 2),
-        y: CGFloat(y - height / 2),
-        width: CGFloat(width),
-        height: CGFloat(height))
-
-      var boxFeatures = [Float](repeating: 0, count: featureCount)
-      for k in 0..<featureCount {
-        boxFeatures[k] = anchor[(5 + k) * featureStride]
-      }
-
-      collectionsWrapper.append(box: boundingBox, score: confidence, feature: boxFeatures)
+      boxes.append(
+        CGRect(
+          x: CGFloat(x - width / 2), y: CGFloat(y - height / 2), width: CGFloat(width),
+          height: CGFloat(height)))
+      scores.append(confidence)
+      features.append((0..<featureCount).map { anchor[(5 + $0) * featureStride] })
     }
-
-    let boxes = collectionsWrapper.boxes
-    let scores = collectionsWrapper.scores
-    let features = collectionsWrapper.features
 
     let selectedIndices = nonMaxSuppression(boxes: boxes, scores: scores, threshold: iouThreshold)
 

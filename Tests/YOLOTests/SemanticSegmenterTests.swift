@@ -37,6 +37,27 @@ final class SemanticSegmenterTests: XCTestCase {
     XCTAssertEqual(mask.classMap, [1, 0, 2, 0])
   }
 
+  func testPostProcessSemanticArgmaxSIMDRowsMatchScalar() throws {
+    // Rows of 11 pixels cover one 8-wide SIMD block plus a scalar tail; quantized random logits force ties.
+    let (classes, height, width) = (5, 3, 11)
+    let segmenter = SemanticSegmenter()
+    segmenter.labels = (0..<classes).map { "c\($0)" }
+    let logits = try MLMultiArray(
+      shape: [1, classes, height, width] as [NSNumber], dataType: .float32)
+    let p = logits.dataPointer.assumingMemoryBound(to: Float.self)
+    var generator = SystemRandomNumberGenerator()
+    for i in 0..<logits.count { p[i] = Float(Int.random(in: 0..<4, using: &generator)) }
+
+    let plane = height * width
+    let expected = (0..<plane).map { i in
+      Int32(
+        (0..<classes).max { a, b in
+          p[a * plane + i] < p[b * plane + i] || (p[a * plane + i] == p[b * plane + i] && a > b)
+        }!)
+    }
+    XCTAssertEqual(segmenter.postProcessSemantic(logits)?.classMap, expected)
+  }
+
   func testClassMapMaskImagePixelColors() {
     // In-graph-ArgMax export shape [1, H, W]: the vImage paint path must write RGBA byte order with
     // each pixel taking its class's palette color and full alpha.

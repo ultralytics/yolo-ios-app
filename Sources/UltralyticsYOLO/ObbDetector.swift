@@ -216,15 +216,8 @@ public final class ObbDetector: BasePredictor, @unchecked Sendable {
       let boxA = precomputed[idx]
       for j in (i + 1)..<sortedIndices.count {
         let idxB = sortedIndices[j]
-        if active[idxB] {
-          // Cheap bounding-box check first
-          if boxA.aabbIntersects(with: precomputed[idxB]) {
-            // Then do real IoU
-            let iouVal = boxA.iou(with: precomputed[idxB])
-            if iouVal > iouThreshold {
-              active[idxB] = false
-            }
-          }
+        if active[idxB], boxA.iou(with: precomputed[idxB]) > iouThreshold {
+          active[idxB] = false
         }
       }
     }
@@ -234,14 +227,13 @@ public final class ObbDetector: BasePredictor, @unchecked Sendable {
 
 }
 
-/// Cached geometry of an OBB for NMS: its Gaussian (center and covariance `[[a, c], [c, b]]`) and axis-aligned bounds.
+/// Cached geometry of an OBB for NMS: its Gaussian, a center and covariance `[[a, c], [c, b]]`.
 public struct OBBInfo {
   let cx: Double
   let cy: Double
   let a: Double
   let b: Double
   let c: Double
-  let aabb: CGRect  // Axis-aligned bounding box for quick overlap check
 
   init(_ obb: OBB) {
     let (w2, h2) = (Double(obb.w * obb.w) / 12, Double(obb.h * obb.h) / 12)
@@ -251,13 +243,6 @@ public struct OBBInfo {
     self.a = w2 * cos * cos + h2 * sin * sin
     self.b = w2 * sin * sin + h2 * cos * cos
     self.c = (w2 - h2) * cos * sin
-    self.aabb = obb.toAABB()
-  }
-
-  /// Returns true if the axis-aligned bounding boxes overlap. If false, the IoU is at most ~0.12 (two equal boxes side
-  /// by side), below any NMS threshold, so it can be skipped.
-  func aabbIntersects(with other: OBBInfo) -> Bool {
-    return aabb.intersects(other.aabb)
   }
 
   /// Probabilistic IoU of the two boxes' Gaussians (1 - Hellinger distance), as `batch_probiou` in Ultralytics Python.
@@ -273,26 +258,5 @@ public struct OBBInfo {
     let t3 = 0.5 * log(det / (4 * spread.squareRoot() + eps) + eps)
     let distance = min(max(t1 + t2 + t3, eps), 80)
     return Float(1 - (1 - exp(-distance) + eps).squareRoot())
-  }
-}
-
-extension OBB {
-  /// Returns the axis-aligned bounding box enclosing this rotated box.
-  func toAABB() -> CGRect {
-    let poly = toPolygon()
-    var minX = CGFloat.infinity
-    var maxX = -CGFloat.infinity
-    var minY = CGFloat.infinity
-    var maxY = -CGFloat.infinity
-    for p in poly {
-      if p.x < minX { minX = p.x }
-      if p.x > maxX { maxX = p.x }
-      if p.y < minY { minY = p.y }
-      if p.y > maxY { maxY = p.y }
-    }
-    return CGRect(
-      x: minX, y: minY,
-      width: maxX - minX,
-      height: maxY - minY)
   }
 }

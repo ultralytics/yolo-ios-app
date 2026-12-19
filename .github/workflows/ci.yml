@@ -1,0 +1,129 @@
+# Ultralytics 🚀 AGPL-3.0 License - https://ultralytics.com/license
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    # Xcode 27 matches release builds; periphery stays on macos-latest so the Xcode 26 compile path is covered too
+    runs-on: xcode-27
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Xcode Version
+        run: xcodebuild -version
+
+      - name: Download YOLO models
+        run: |
+          # Make download script executable and download YOLO models
+          chmod +x scripts/download-models.sh && scripts/download-models.sh
+
+      - name: Build and Test
+        run: |
+          IOS_SIMULATOR=$(xcrun simctl list devices available | grep -E "iPhone.*" | head -1 | sed -E 's/.*\(([A-Z0-9-]+)\).*/\1/')
+          if [ -z "$IOS_SIMULATOR" ]; then
+            IOS_DEVICE_TYPE=$(xcrun simctl list devicetypes | grep -E "iPhone" | tail -1 | sed -E 's/.*\(([^)]+)\).*/\1/')
+            IOS_RUNTIME=$(xcrun simctl list runtimes available | grep -E "iOS" | tail -1 | sed -E 's/.*\(([^)]+)\).*/\1/')
+            IOS_SIMULATOR=$(xcrun simctl create "CI iPhone" "$IOS_DEVICE_TYPE" "$IOS_RUNTIME")
+          fi
+          DESTINATION="platform=iOS Simulator,id=$IOS_SIMULATOR,arch=arm64"
+          XCODEBUILD=(xcodebuild -scheme UltralyticsYOLO -sdk iphonesimulator -derivedDataPath Build/
+            -destination "$DESTINATION" -enableCodeCoverage YES IPHONEOS_DEPLOYMENT_TARGET=16.0)
+
+          "${XCODEBUILD[@]}" build-for-testing
+
+          # The simulator test runner sometimes hangs before connecting and no test runs; reboot and retry only that
+          set -o pipefail
+          for attempt in 1 2; do
+            xcrun simctl bootstatus "$IOS_SIMULATOR" -b
+            "${XCODEBUILD[@]}" test-without-building 2>&1 | tee test.log && exit 0
+            grep -q "hung before establishing connection" test.log || exit 1
+            echo "::warning::Test runner hung before connecting (attempt $attempt)"
+            xcrun simctl shutdown "$IOS_SIMULATOR" || true
+          done
+          exit 1
+
+      # SDK code only: test sources and Xcode-generated model classes stay out of the report, and so does
+      # VideoCapture.swift: two thirds of it (device selection, zoom, torch, photo capture) needs a camera
+      # (AVCaptureDevice), which neither the simulator nor the hosted runner has. Its frame and QR-scan paths are
+      # tested in YOLOMainTests but not counted.
+      - name: Generate Code Coverage Report
+        run: |
+          xcrun llvm-cov export -format=lcov -instr-profile Build/Build/ProfileData/*/Coverage.profdata \
+            -ignore-filename-regex='VideoCapture\.swift$' \
+            Build/Build/Products/Debug-iphonesimulator/YOLOTests.xctest/YOLOTests Sources > info.lcov
+          test -s info.lcov
+
+      - name: Upload to Codecov
+        continue-on-error: true
+        uses: codecov/codecov-action@v7
+        with:
+          files: ./info.lcov
+          slug: ultralytics/yolo-ios-app
+          use_oidc: true
+          disable_search: true
+          plugins: noop
+          fail_ci_if_error: false
+
+  device:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      # The simulator SDK has no CoreAI.framework, so only a device build compiles the Core AI backend
+      - name: Build app for device
+        run: |
+          xcodebuild \
+            -project YOLOiOSApp/YOLOiOSApp.xcodeproj \
+            -scheme YOLOiOSApp \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath Build/ \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+  periphery:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Periphery
+        run: brew install periphery
+
+      - name: Run Periphery
+        run: |
+          IOS_SIMULATOR=$(xcrun simctl list devices available | grep -E "iPhone.*" | head -1 | sed -E 's/.*\(([A-Z0-9-]+)\).*/\1/')
+          if [ -z "$IOS_SIMULATOR" ]; then
+            IOS_DEVICE_TYPE=$(xcrun simctl list devicetypes | grep -E "iPhone" | tail -1 | sed -E 's/.*\(([^)]+)\).*/\1/')
+            IOS_RUNTIME=$(xcrun simctl list runtimes available | grep -E "iOS" | tail -1 | sed -E 's/.*\(([^)]+)\).*/\1/')
+            IOS_SIMULATOR=$(xcrun simctl create "CI iPhone" "$IOS_DEVICE_TYPE" "$IOS_RUNTIME")
+          fi
+          DESTINATION="platform=iOS Simulator,id=$IOS_SIMULATOR,arch=arm64"
+
+          periphery scan \
+            --project YOLOiOSApp/YOLOiOSApp.xcodeproj \
+            --schemes YOLOiOSApp \
+            --exclude-tests \
+            --retain-public \
+            --report-include 'Sources/UltralyticsYOLO/**/*.swift' \
+            --format github-actions \
+            --strict \
+            -- \
+            -destination "$DESTINATION"

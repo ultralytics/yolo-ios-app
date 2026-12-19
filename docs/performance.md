@@ -116,8 +116,8 @@ Per-stage milliseconds of the Core AI INT8 models (pre / inference / post): dete
   [#321](https://github.com/ultralytics/yolo-ios-app/issues/321).
 - **Swift postprocessing** uses `vDSP_vmax` to prefilter anchors by their class maximum for detect and segment.
   Semantic argmax updates 8 pixels per step with SIMD (1.05 ms for 19 classes at 640, of which 0.83 ms is the argmax).
-  Pose decodes anchors in one pass. OBB uses the same prefilter and compares every pair during NMS with the
-  probabilistic IoU of Ultralytics Python (`batch_probiou`).
+  Pose decodes anchors in one pass. OBB uses the same prefilter and the Fast NMS of Ultralytics Python with its
+  probabilistic IoU (`batch_probiou`), computed only for pairs whose center distance allows the IoU threshold.
 - **Semantic** still returns logits: the class map in the graph would cut its postprocessing to about 0.3 ms, as in
   Core ML, but under hardware acceleration it agreed with the logits argmax on only 46% of pixels on iOS 27.2.1, against
   99.7% on the CPU ([apple/coreai-torch#116](https://github.com/apple/coreai-torch/issues/116)).

@@ -231,7 +231,8 @@ public struct OBBInfo {
   }
 
   /// Whether the probabilistic IoU can exceed the threshold whose Bhattacharyya distance is `limit`. The center distance
-  /// bounds t1 + t2 from below and t3 is at least 0, so distant pairs skip the logarithm and exponential.
+  /// bounds t1 + t2 from below and t3 is at least 0 up to its epsilon, which the slack covers, so distant pairs skip the
+  /// logarithm and exponential.
   func mayOverlap(_ other: OBBInfo, limit: Double) -> Bool {
     let (a, b, c) = (self.a + other.a, self.b + other.b, self.c + other.c)
     let det = a * b - c * c

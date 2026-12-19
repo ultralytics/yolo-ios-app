@@ -129,7 +129,7 @@ is no NMS pipeline stage as in Core ML. The official Core AI assets are FP16, ro
 int8 Core ML assets. `ultralytics>=8.4.249` also exports INT8 (`quantize=8`) and W8A16 (`quantize="w8a16"`) Core AI
 models, which the SDK loads the same way. On an iPhone 17 Pro with hardware acceleration, all three tested Core AI
 precisions of YOLO26n were faster end to end than Core ML for all seven tasks
-([docs/performance.md](docs/performance.md#ios-2721-results)).
+([docs/performance.md](docs/performance.md#ios-273-results)).
 Both formats carry the same Ultralytics metadata keys (`task`, `names`, `imgsz`, `stride`, `end2end`, ...),
 and the SDK decodes either head by output shape.
 With `useGpu` true (hardware acceleration) Core AI places the model across the Neural Engine, GPU and CPU; `useGpu`

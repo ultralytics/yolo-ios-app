@@ -10,7 +10,7 @@ Canonical record of the on-device and host profiling behind the Ultralytics YOLO
 ## 📱 Test Setup
 
 - **Device (ground truth):** [iPhone 17 Pro](https://support.apple.com/en-us/125090) with 12 GB memory, iOS 27.0.1
-  for the Core ML benchmark and iOS 27.2.1 for the current Core AI results.
+  for the Core ML benchmark and iOS 27.3 for the current Core AI results.
   Its A19 Pro has a 6-core CPU (2 Performance and 4 Efficiency cores), 6-core GPU with Neural Accelerators, and
   16-core Neural Engine.
 - **Host (relative screening only):** Apple M4 Pro, `coremltools`.
@@ -67,10 +67,10 @@ the Core ML path uses. `useGpu: true` means hardware acceleration: Core AI place
 GPU and CPU. `useGpu: false` pins it to the CPU. Both heads decode by output shape, so nothing in the SDK is tied to
 one head.
 
-### iOS 27.2.1 Results
+### iOS 27.3 Results
 
 All three tested YOLO26n Core AI precisions were faster end to end than the shipped Core ML assets for all seven tasks.
-INT8 is fastest for every task but classification. iPhone 17 Pro, iOS 27.2.1, Release build, `useGpu: true`, the SDK's
+INT8 is fastest for every task but classification. iPhone 17 Pro, iOS 27.3, Release build, `useGpu: true`, the SDK's
 `YOLO(image)` call on `bus.jpg` (`boats.jpg` for OBB) predecoded to a BGRA pixel buffer. Each value is the median of 3
 interleaved rounds of 15 calls after 3 warmup calls, with a task's models loaded together. Core ML is the shipped INT8
 NMS-free asset. The Core AI models use the raw head (`nms=None`), exported with `ultralytics` 8.4.249 at 640 (224 for
@@ -92,30 +92,30 @@ Total milliseconds:
 
 | Model         | Task     | Core ML INT8 ✅ | Core AI FP16 ✅ | Core AI W8A16 | Core AI INT8 |
 | ------------- | -------- | --------------- | --------------- | ------------- | ------------ |
-| YOLO26n       | Detect   | 3.17            | 2.61            | 2.55          | **2.35**     |
-| YOLO26s       | Detect   | 4.61            | 4.06            | 4.05          | **3.34**     |
-| YOLO26m       | Detect   | 8.18            | 10.19           | 8.33          | **5.25**     |
-| YOLO26l       | Detect   | 10.46           | 12.13           | 10.12         | **6.94**     |
-| YOLO26x       | Detect   | 21.68           | 26.63           | 20.58         | **12.92**    |
-| YOLO26n-seg   | Segment  | 4.29            | 3.74            | 4.09          | **3.38**     |
-| YOLO26n-sem   | Semantic | 4.42            | 4.34            | 4.34          | **4.26**     |
-| YOLO26n-depth | Depth    | 4.56            | 4.45            | 4.34          | **3.76**     |
-| YOLO26n-cls   | Classify | 1.83            | 0.99            | **0.91**      | 0.96         |
-| YOLO26n-pose  | Pose     | 3.05            | 2.56            | 2.54          | **2.30**     |
-| YOLO26n-obb   | OBB      | 4.54            | 2.96            | 2.97          | **2.58**     |
+| YOLO26n       | Detect   | 3.03            | 2.60            | 2.58          | **2.38**     |
+| YOLO26s       | Detect   | 4.59            | 4.17            | 4.11          | **3.35**     |
+| YOLO26m       | Detect   | 7.93            | 9.63            | 8.05          | **5.27**     |
+| YOLO26l       | Detect   | 9.25            | 11.24           | 9.44          | **6.47**     |
+| YOLO26x       | Detect   | 19.73           | 23.34           | 18.86         | **11.75**    |
+| YOLO26n-seg   | Segment  | 4.26            | 3.74            | 3.91          | **3.43**     |
+| YOLO26n-sem   | Semantic | 4.38            | 4.36            | 4.31          | **4.23**     |
+| YOLO26n-depth | Depth    | 4.61            | 4.38            | 4.29          | **3.78**     |
+| YOLO26n-cls   | Classify | 1.77            | 0.97            | **0.91**      | 0.94         |
+| YOLO26n-pose  | Pose     | 3.05            | 2.65            | 2.59          | **2.32**     |
+| YOLO26n-obb   | OBB      | 4.23            | 2.95            | 3.03          | **2.60**     |
 
-Per-stage milliseconds of the Core AI INT8 models (pre / inference / post): detect 0.99 / 1.33 / 0.05, segment
-1.05 / 1.66 / 0.68, semantic 1.04 / 2.21 / 1.05, depth 1.04 / 1.92 / 0.78, classify 0.61 / 0.35 / 0.00, pose
-0.98 / 1.31 / 0.02, OBB 1.07 / 1.21 / 0.31.
+Per-stage milliseconds of the Core AI INT8 models (pre / inference / post): detect 0.92 / 1.38 / 0.05, segment
+1.03 / 1.72 / 0.63, semantic 0.94 / 2.11 / 1.19, depth 0.96 / 1.90 / 0.88, classify 0.57 / 0.37 / 0.00, pose
+0.97 / 1.36 / 0.02, OBB 1.06 / 1.23 / 0.31.
 
 - **INT8 for the larger models.** Core AI INT8 is 1.4x to 1.7x faster than Core ML for YOLO26s to x, while FP16 YOLO26m,
-  l and x take 16% to 25% longer than the INT8 Core ML assets.
+  l and x take 18% to 22% longer than the INT8 Core ML assets and W8A16 is level with them (2% slower to 4% faster).
 - **Preprocessing** is about 1 ms per 640 frame, most of it the Core Image letterbox render (0.6–0.8 ms). Core ML does
   this inside its inference time. A plain, non-color-managed `CIContext` saved only about 0.1 ms, and converting the
   8-bit planes straight into the input tensor saved nothing measurable. Tracked in
   [#321](https://github.com/ultralytics/yolo-ios-app/issues/321).
 - **Swift postprocessing** uses `vDSP_vmax` to prefilter anchors by their class maximum for detect and segment.
-  Semantic argmax updates 8 pixels per step with SIMD (1.05 ms for 19 classes at 640, of which 0.83 ms is the argmax).
+  Semantic argmax updates 8 pixels per step with SIMD (1.19 ms of postprocessing for 19 classes at 640).
   Pose decodes anchors in one pass. OBB uses the same prefilter and the Fast NMS of Ultralytics Python with its
   probabilistic IoU (`batch_probiou`), computed only for pairs whose center distance allows the IoU threshold.
 - **Semantic** still returns logits: the class map in the graph would cut its postprocessing to about 0.3 ms, as in
@@ -125,8 +125,8 @@ Per-stage milliseconds of the Core AI INT8 models (pre / inference / post): dete
   avoids the two that YOLO26 models hit: W8A16 `ConvTranspose2d` weights
   ([apple/coreai-torch#170](https://github.com/apple/coreai-torch/issues/170)) and `align_corners=True` bilinear
   resizing next to INT8 weights ([apple/coreai-torch#171](https://github.com/apple/coreai-torch/issues/171)). Without
-  these workarounds, W8A16 and INT8 depth run 2.2–2.9x slower and W8A16 segmentation 1.6x slower.
-- Detect finds the same 5 boxes on `bus.jpg` across formats. Segment finds 5 instances with the raw head against 4
+  these workarounds, W8A16 and INT8 depth run 2.2–2.8x slower and W8A16 segmentation 1.6x slower, still on iOS 27.3.
+- YOLO26n detect finds the same 5 boxes on `bus.jpg` across formats. Segment finds 5 instances with the raw head against 4
   with the Core ML NMS-free head. Semantic finds 12 classes in Core ML, FP16 and W8A16 and 11 in Core AI INT8.
   Classify returns the same top-1 class, pose the same 4 people, and OBB the same 30 boxes on `boats.jpg`.
 
@@ -215,7 +215,7 @@ Findings:
 
 - **End to end on iOS 27.0, before the SDK's vectorized postprocessing, Core AI and Core ML were close.** The FP16
   raw-head assets were ahead for detect (3.73 against 4.05–4.59 ms), OBB and classify, tied for segment and pose, and
-  behind for semantic and depth. See [iOS 27.2.1 Results](#ios-2721-results) for the current SDK.
+  behind for semantic and depth. See [iOS 27.3 Results](#ios-273-results) for the current SDK.
 - **Core AI's model time is about half of Core ML's with the raw head** (detect 2.05 against 3.58–4.58 ms inference),
   but about 1.2 ms of CPU preprocessing per frame and the Swift NMS give most of that back. Preprocessing is the next
   lever: Core ML gets it from Vision inside its inference time.
@@ -246,7 +246,7 @@ Findings:
   every other task load and return correct results.
 - The official Core AI assets are FP16, roughly twice the download size of the INT8 Core ML assets. W8A16 and INT8
   Core AI models from `ultralytics>=8.4.249` are about the size of the Core ML assets, see
-  [iOS 27.2.1 Results](#ios-2721-results).
+  [iOS 27.3 Results](#ios-273-results).
 
 Two SDK fixes came out of these runs. The input tensor is allocated once and filled in bulk (`NDArray(scalars:)` copied
 it element by element, about 55 ms per 640 × 640 frame). And a load that fails is retried once after evicting the

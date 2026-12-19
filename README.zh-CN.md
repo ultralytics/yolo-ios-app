@@ -125,7 +125,7 @@ Core AI 端到端头和 Core ML 资源的两倍（[docs/performance.md](docs/per
 Core AI 没有 NMS 算子，因此不存在 Core ML 那样的 NMS 流水线阶段。官方 Core AI 资源为 FP16，下载体积约为 int8 Core ML 资源的两倍。
 `ultralytics>=8.4.249` 还可导出 INT8（`quantize=8`）和 W8A16（`quantize="w8a16"`）Core AI 模型，SDK 以相同方式加载：
 在启用硬件加速的 iPhone 17 Pro 上，YOLO26n 的这三种 Core AI 精度在全部七个任务上的端到端速度都快于 Core ML 资源
-（[docs/performance.md](docs/performance.md#ios-2721-results)）。两种格式携带相同的 Ultralytics 元数据键
+（[docs/performance.md](docs/performance.md#ios-273-results)）。两种格式携带相同的 Ultralytics 元数据键
 （`task`、`names`、`imgsz`、`stride`、`end2end` 等），SDK 根据输出形状解码任一种头；
 语义分割、深度和分类保留原生输出。LiteRT 使用 `nms=None` 导出原始一对多输出，由 Android 端执行 NMS。
 `nms=True` 在支持的格式中嵌入 NMS。`end2end` 元数据字段描述导出图；请使用 `nms` 配置导出。

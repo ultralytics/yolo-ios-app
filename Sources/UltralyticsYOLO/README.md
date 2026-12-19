@@ -70,6 +70,9 @@ dependencies: [
 
 Once added, the package is integrated automatically.
 
+CocoaPods is not supported: 8.9.24 is the last release on CocoaPods trunk, and the `v8.9.25` tag is the last with a
+podspec.
+
 ## 💡 Usage
 
 The YOLO Swift Package primarily provides two main components: the **`YOLO` class** for inference and **`YOLOCamera` / `YOLOView`** for real-time camera integration.

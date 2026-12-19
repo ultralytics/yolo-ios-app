@@ -7,7 +7,6 @@
 [![Ultralytics Actions](https://github.com/ultralytics/yolo-ios-app/actions/workflows/format.yml/badge.svg)](https://github.com/ultralytics/yolo-ios-app/actions/workflows/format.yml)
 [![CI](https://github.com/ultralytics/yolo-ios-app/actions/workflows/ci.yml/badge.svg)](https://github.com/ultralytics/yolo-ios-app/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/github/ultralytics/yolo-ios-app/branch/main/graph/badge.svg)](https://app.codecov.io/github/ultralytics/yolo-ios-app)
-[![CocoaPods](https://img.shields.io/cocoapods/v/UltralyticsYOLO?logo=cocoapods&logoColor=white&label=CocoaPods)](https://cocoapods.org/pods/UltralyticsYOLO)
 
 [![Ultralytics Discord](https://img.shields.io/discord/1089800235347353640?logo=discord&logoColor=white&label=Discord&color=blue)](https://discord.com/invite/ultralytics)
 [![Ultralytics Forums](https://img.shields.io/discourse/users?server=https%3A%2F%2Fcommunity.ultralytics.com&logo=discourse&label=Forums&color=blue)](https://community.ultralytics.com)
@@ -182,10 +181,10 @@ w8a32 `.tflite` 资源。此动态范围格式使用 int8 权重和 FP32 激活�
 .package(url: "https://github.com/ultralytics/yolo-ios-app.git", from: "8.9.25")
 ```
 
-或使用 CocoaPods：
+或使用 CocoaPods，从本仓库的发布标签安装。CocoaPods trunk 已于 2026 年 12 月变为只读，8.9.24 是 trunk 上的最后一个版本：
 
 ```ruby
-pod 'UltralyticsYOLO', '~> 8.9'
+pod 'UltralyticsYOLO', :git => 'https://github.com/ultralytics/yolo-ios-app.git', :tag => 'v8.9.25'
 ```
 
 然后 `import UltralyticsYOLO` 并使用 `YOLO` 类——完整用法请参阅 [Swift Package README](https://github.com/ultralytics/yolo-ios-app/tree/main/Sources/UltralyticsYOLO)。同一个 `UltralyticsYOLO` package 同时驱动本原生 iOS 应用和 [Ultralytics YOLO Flutter 插件](https://github.com/ultralytics/yolo-flutter-app)，在多个平台间保持单一事实来源。

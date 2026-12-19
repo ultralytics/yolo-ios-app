@@ -42,8 +42,8 @@ xcodebuild -scheme UltralyticsYOLO -sdk iphonesimulator -derivedDataPath Build/ 
 
 ## Conventions
 
-- Releases: bump `MARKETING_VERSION` (both configurations in `project.pbxproj`), `s.version` in `UltralyticsYOLO.podspec`, and the SPM `from:` version in `README.md`, `README.zh-CN.md`, and `Sources/UltralyticsYOLO/README.md` together. Merging a new version tags, releases, pushes the pod, and force-pushes `testflight` for Xcode Cloud. `CFBundleVersion` in `Info.plist` is a placeholder Xcode Cloud replaces.
-- `ultralytics/yolo-flutter-app` pins this pod `< 9.0`, so a public API break is a `9.0` change.
+- Releases: bump `MARKETING_VERSION` (both configurations in `project.pbxproj`), `s.version` in `UltralyticsYOLO.podspec`, and the SPM `from:` version and CocoaPods `:tag` in `README.md`, `README.zh-CN.md`, and `Sources/UltralyticsYOLO/README.md` together. Merging a new version tags, releases, and force-pushes `testflight` for Xcode Cloud. `CFBundleVersion` in `Info.plist` is a placeholder Xcode Cloud replaces.
+- `ultralytics/yolo-flutter-app` pins this package `< 9.0`, so a public API break is a `9.0` change. CocoaPods trunk is read-only since December 2026: the podspec stays for `:git` installs, and 8.9.24 is the last trunk pod.
 - `README.md` and `README.zh-CN.md` are translations: change both. `docs/performance.md` is the canonical profiling record.
 - Task order everywhere (tables, `appTasks`, `remoteModelsInfo`, export matrix, download script): `detect, segment, semantic, depth, classify, pose, obb`.
 - Official assets are `yolo26{n,s,m,l,x}{"",-seg,-sem,-depth,-cls,-pose,-obb}.{mlpackage,aimodel}.zip` in release `v8.3.0`, 224 for classify and 640 otherwise: Core ML int8 `nms=False`; Core AI FP16 raw head (`nms=None`) decoded by Swift NMS.

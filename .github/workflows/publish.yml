@@ -39,7 +39,6 @@ jobs:
       new_version: ${{ steps.check_version.outputs.new_version }}
       current_tag: ${{ steps.check_version.outputs.current_tag }}
       marketing_version: ${{ steps.check_version.outputs.marketing_version }}
-      pod_missing: ${{ steps.check_version.outputs.pod_missing }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -73,21 +72,9 @@ jobs:
               raise SystemExit(r.stderr.strip() or 'gh release view failed')
           new_version = r.returncode != 0
 
-          # Check the CocoaPods Specs repo when the release exists: an interrupted run can leave the pod unpublished,
-          # and trunk's own version list includes pushes whose Specs commit timed out. 4/e/9 is the MD5 shard of the pod name.
-          pod_missing = new_version
-          if not new_version:
-              r = subprocess.run(
-                  ['gh', 'api', f'repos/CocoaPods/Specs/contents/Specs/4/e/9/UltralyticsYOLO/{marketing_version}', '--silent'],
-                  capture_output=True, text=True)
-              pod_missing = 'HTTP 404' in r.stderr
-              if r.returncode and not pod_missing:
-                  print(f'::warning::CocoaPods Specs check failed: {r.stderr.strip()}')
-
           os.system(f'echo "new_version={str(new_version).lower()}" >> $GITHUB_OUTPUT')
           os.system(f'echo "current_tag={current_tag}" >> $GITHUB_OUTPUT')
           os.system(f'echo "marketing_version={marketing_version}" >> $GITHUB_OUTPUT')
-          os.system(f'echo "pod_missing={str(pod_missing).lower()}" >> $GITHUB_OUTPUT')
 
           if new_version:
               print(f'New marketing version {current_tag} detected ✅')
@@ -123,38 +110,6 @@ jobs:
           fi
           ultralytics-actions-summarize-release
           uv cache prune --ci
-
-  pod:
-    needs: [check, release]
-    if: ${{ !cancelled() && needs.check.outputs.pod_missing == 'true' && needs.release.result != 'failure' && (github.event_name == 'push' || inputs.release == true) }}
-    runs-on: macos-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.source_branch || 'main' }}
-      - name: Setup Xcode
-        run: |
-          sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
-          xcodebuild -version
-      # Publishes the UltralyticsYOLO pod from the v{MARKETING_VERSION} tag whenever trunk lacks that version, so the
-      # Flutter plugin's CocoaPods consumers resolve it from trunk. Requires the COCOAPODS_TRUNK_TOKEN repo secret.
-      # Trunk pushes time out transiently ("Calling the GitHub commit API timed out"), so retry. Trunk gives up after
-      # 14 s while its commit to the CocoaPods Specs repo can still land, so stop once the podspec is in Specs.
-      - name: Push UltralyticsYOLO to CocoaPods trunk
-        env:
-          COCOAPODS_TRUNK_TOKEN: ${{ secrets.COCOAPODS_TRUNK_TOKEN }}
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.check.outputs.marketing_version }}
-        run: |
-          for attempt in 1 2 3; do
-            pod trunk push UltralyticsYOLO.podspec --allow-warnings && exit 0
-            echo "::warning::pod trunk push attempt $attempt failed"
-            sleep 60
-            gh api "repos/CocoaPods/Specs/contents/Specs/4/e/9/UltralyticsYOLO/$VERSION" --silent && exit 0
-          done
-          exit 1
 
   testflight:
     needs: check
@@ -209,8 +164,8 @@ jobs:
         run: git push --force origin testflight
 
   notify:
-    needs: [check, release, pod, testflight]
-    if: always() && (needs.check.outputs.new_version == 'true' || needs.testflight.result == 'failure' || needs.pod.result == 'failure') && github.run_attempt == '1'
+    needs: [check, release, testflight]
+    if: always() && (needs.check.outputs.new_version == 'true' || needs.testflight.result == 'failure') && github.run_attempt == '1'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -226,7 +181,7 @@ jobs:
           TITLE=$(printf '%s' "$TITLE" | sed -E "s@#([0-9]+)@<https://github.com/$GH_REPO/pull/\1|#\1>@g")
           echo "title=$TITLE" >> "$GITHUB_OUTPUT"
       - name: Notify Success
-        if: needs.release.result == 'success' && needs.pod.result == 'success' && needs.testflight.result == 'success' && github.event_name == 'push'
+        if: needs.release.result == 'success' && needs.testflight.result == 'success' && github.event_name == 'push'
         uses: slackapi/slack-github-action@v4.1.0
         with:
           webhook-type: incoming-webhook
@@ -234,7 +189,7 @@ jobs:
           payload: |
             text: "<!subteam^S07NKMNECKH> *${{ github.workflow }}* ✅ `${{ github.repository }}` ${{ steps.release.outputs.title || needs.check.outputs.current_tag }}  <https://github.com/${{ github.repository }}/releases/tag/${{ needs.check.outputs.current_tag }}|*Release*>  ·  <https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}|*Run*>"
       - name: Notify Failure
-        if: needs.release.result == 'failure' || needs.pod.result == 'failure' || needs.testflight.result == 'failure'
+        if: needs.release.result == 'failure' || needs.testflight.result == 'failure'
         uses: slackapi/slack-github-action@v4.1.0
         with:
           webhook-type: incoming-webhook

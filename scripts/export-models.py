@@ -39,7 +39,7 @@ DEFAULT_REPO = "ultralytics/yolo-ios-app"
 DEFAULT_TAG = "v8.3.0"
 SIZES = ("n", "s", "m", "l", "x")
 # Export arguments and the file that marks a complete export, per format. Core ML uses the NMS-free head. Core AI keeps
-# the package default raw head, which measured about 2x faster on device with the SDK's Swift NMS, and has no int8 export.
+# the default raw head, which measured about 2x faster in inference on device. Official Core AI assets use FP16.
 FORMATS = {
     "coreml": ({"quantize": 8, "nms": False}, ".mlpackage", "Manifest.json"),
     "coreai": ({"quantize": 16}, ".aimodel", "metadata.json"),

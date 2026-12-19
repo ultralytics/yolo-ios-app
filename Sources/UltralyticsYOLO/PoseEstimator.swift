@@ -116,7 +116,6 @@ public final class PoseEstimator: BasePredictor, @unchecked Sendable {
     let numAnchors = shape[2]
     let featureCount = shape[1] - 5
 
-    // Wrapper for thread-safe collections
     let strides = prediction.strides.map { $0.intValue }
     let featureStride = strides[1]
     let featurePointer = prediction.dataPointer.assumingMemoryBound(to: Float.self)

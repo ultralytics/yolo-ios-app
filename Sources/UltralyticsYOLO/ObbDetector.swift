@@ -5,9 +5,8 @@
 //  Access the source code: https://github.com/ultralytics/yolo-ios-app
 //
 //  ObbDetector detects objects at arbitrary orientations, predicting center, width, height, and rotation angle for
-//  each box. Supports both traditional and YOLO26 end2end OBB output formats and includes a fast NMS that caches each
-//  box's polygon, area, and axis-aligned bounding box, using AABB overlap as a cheap filter before computing polygon
-//  intersection via the Sutherland–Hodgman algorithm.
+//  each box. Supports both traditional and YOLO26 end2end OBB output formats and caches each box's Gaussian
+//  for probabilistic IoU in fast NMS.
 
 import Accelerate
 import CoreML
@@ -93,7 +92,7 @@ public final class ObbDetector: BasePredictor, @unchecked Sendable {
     let numAnchors = shape[2]
     let numClasses = shape1 - 5  // (4 + numClasses + 1) = shape1
 
-    let pointer = feature.dataPointer.bindMemory(to: Float.self, capacity: feature.count)
+    let pointer = feature.dataPointer.assumingMemoryBound(to: Float.self)
     let strides = feature.strides.map { $0.intValue }
     let channelStride = strides[1]
     let anchorStride = strides[2]
@@ -129,16 +128,23 @@ public final class ObbDetector: BasePredictor, @unchecked Sendable {
       // The angle is the last channel
       boxes.append(
         OBB(
-          cx: pointer[anchorOffset] / inputW, cy: pointer[channelStride + anchorOffset] / inputH,
-          w: pointer[2 * channelStride + anchorOffset] / inputW,
-          h: pointer[3 * channelStride + anchorOffset] / inputH,
+          cx: pointer[anchorOffset], cy: pointer[channelStride + anchorOffset],
+          w: pointer[2 * channelStride + anchorOffset],
+          h: pointer[3 * channelStride + anchorOffset],
           angle: pointer[(4 + numClasses) * channelStride + anchorOffset]))
       scores.append(bestScore)
       classes.append(bestClass)
     }
 
     let keep = nonMaxSuppressionOBB(boxes: boxes, scores: scores, iouThreshold: iouThreshold)
-    return keep.map { (boxes[$0], scores[$0], classes[$0]) }
+    // Normalize only after NMS. ProbIoU's epsilon assumes pixel coordinates.
+    return keep.map { i in
+      let box = boxes[i]
+      let normalized = OBB(
+        cx: box.cx / inputW, cy: box.cy / inputH, w: box.w / inputW, h: box.h / inputH,
+        angle: box.angle)
+      return (normalized, scores[i], classes[i])
+    }
   }
 
   /// Processes YOLO26 end2end OBB output `[1, max_det, 7]` where each detection is
@@ -183,46 +189,25 @@ public final class ObbDetector: BasePredictor, @unchecked Sendable {
     return results
   }
 
-  /// Fast NMS for oriented bounding boxes. Caches each box's polygon, area, and axis-aligned bounding box, then uses a
-  /// cheap AABB overlap check before computing polygon intersection IoU.
+  /// Fast NMS for oriented bounding boxes in model pixels. Any higher-ranked box can suppress a lower-ranked
+  /// box by probabilistic IoU, even if the higher-ranked box is itself suppressed.
   public func nonMaxSuppressionOBB(
     boxes: [OBB],
     scores: [Float],
     iouThreshold: Float
   ) -> [Int] {
-    // 1) Sort boxes by descending confidence
-    let sortedIndices = scores.enumerated()
-      .sorted { $0.element > $1.element }
-      .map { $0.offset }
-
-    // 2) Precompute geometry for each OBB to speed up IoU checks
-    let precomputed: [OBBInfo] = boxes.map { OBBInfo($0) }
-
-    var selected: [Int] = []
-    selected.reserveCapacity(boxes.count)
-
-    var active = [Bool](repeating: true, count: boxes.count)
-
-    // 3) NMS
-    for i in 0..<sortedIndices.count {
-      let idx = sortedIndices[i]
-      if !active[idx] {
-        continue
+    let sortedIndices = scores.indices.sorted { scores[$0] > scores[$1] }
+    let precomputed = boxes.map(OBBInfo.init)
+    // Bhattacharyya distance at the IoU threshold
+    let limit = -log(1 + 1e-7 - pow(1 - Double(iouThreshold), 2))
+    return sortedIndices.enumerated().compactMap { j, idx in
+      let box = precomputed[idx]
+      let suppressed = sortedIndices[..<j].contains {
+        box.mayOverlap(precomputed[$0], limit: limit)
+          && box.iou(with: precomputed[$0]) > iouThreshold
       }
-      // This box survives => keep it
-      selected.append(idx)
-
-      // Compare with lower-score boxes
-      let boxA = precomputed[idx]
-      for j in (i + 1)..<sortedIndices.count {
-        let idxB = sortedIndices[j]
-        if active[idxB], boxA.iou(with: precomputed[idxB]) > iouThreshold {
-          active[idxB] = false
-        }
-      }
+      return suppressed ? nil : idx
     }
-
-    return selected
   }
 
 }
@@ -243,6 +228,16 @@ public struct OBBInfo {
     self.a = w2 * cos * cos + h2 * sin * sin
     self.b = w2 * sin * sin + h2 * cos * cos
     self.c = (w2 - h2) * cos * sin
+  }
+
+  /// Whether the probabilistic IoU can exceed the threshold whose Bhattacharyya distance is `limit`. The center distance
+  /// bounds t1 + t2 from below and t3 is at least 0, so distant pairs skip the logarithm and exponential.
+  func mayOverlap(_ other: OBBInfo, limit: Double) -> Bool {
+    let (a, b, c) = (self.a + other.a, self.b + other.b, self.c + other.c)
+    let det = a * b - c * c
+    let (dx, dy) = (other.cx - cx, other.cy - cy)
+    let distance = 0.25 * (dx * dx + dy * dy) * det / ((a + b) * (det + 1e-7))
+    return det <= 1e-3 || distance <= limit + 1e-4
   }
 
   /// Probabilistic IoU of the two boxes' Gaussians (1 - Hellinger distance), as `batch_probiou` in Ultralytics Python.

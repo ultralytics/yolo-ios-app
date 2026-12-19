@@ -181,11 +181,7 @@ w8a32 `.tflite` 资源。此动态范围格式使用 int8 权重和 FP32 激活�
 .package(url: "https://github.com/ultralytics/yolo-ios-app.git", from: "8.9.25")
 ```
 
-或使用 CocoaPods，从本仓库的发布标签安装。CocoaPods trunk 已于 2026 年 12 月变为只读，8.9.24 是 trunk 上的最后一个版本：
-
-```ruby
-pod 'UltralyticsYOLO', :git => 'https://github.com/ultralytics/yolo-ios-app.git', :tag => 'v8.9.25'
-```
+不再支持 CocoaPods：8.9.24 是 CocoaPods trunk 上的最后一个版本，`v8.9.25` 标签是最后一个包含 podspec 的版本。
 
 然后 `import UltralyticsYOLO` 并使用 `YOLO` 类——完整用法请参阅 [Swift Package README](https://github.com/ultralytics/yolo-ios-app/tree/main/Sources/UltralyticsYOLO)。同一个 `UltralyticsYOLO` package 同时驱动本原生 iOS 应用和 [Ultralytics YOLO Flutter 插件](https://github.com/ultralytics/yolo-flutter-app)，在多个平台间保持单一事实来源。
 

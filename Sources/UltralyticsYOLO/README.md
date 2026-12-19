@@ -70,16 +70,8 @@ dependencies: [
 
 Once added, the package is integrated automatically.
 
-### CocoaPods
-
-CocoaPods trunk became read-only in December 2026, so 8.9.24 is the last `UltralyticsYOLO` release on it. Install
-newer releases from this repository's tag in your `Podfile`:
-
-```ruby
-pod 'UltralyticsYOLO', :git => 'https://github.com/ultralytics/yolo-ios-app.git', :tag => 'v8.9.25'
-```
-
-Then run `pod install`.
+CocoaPods is not supported: 8.9.24 is the last release on CocoaPods trunk, and the `v8.9.25` tag is the last with a
+podspec.
 
 ## 💡 Usage
 

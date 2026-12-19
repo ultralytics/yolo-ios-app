@@ -116,7 +116,7 @@ Flutter repo's Android export script and release assets.
 | `quantize`         | `8`                                     | `16`                                    | `w8a32`                                 |
 | `imgsz`            | `224` cls; `640` others                 | `224` cls; `640` others                 | `224` cls; `640` others                 |
 | `nms`              | `False`                                 | `None`                                  | `None`                                  |
-| `end2end` metadata | `False` cls/sem/depth; `True` others    | `False`                                 | `False`                                 |
+| `end2end` metadata | `False` sem/depth/cls; `True` others    | `False`                                 | `False`                                 |
 | Calibration        | exporter default                        | None (FP16)                             | None (dynamic-range)                    |
 | Preprocessing      | Vision                                  | Swift (letterbox, Accelerate)           | Android native                          |
 | Postprocessing     | Swift                                   | Swift (with NMS)                        | Android native                          |
@@ -125,11 +125,15 @@ Export scripts require `ultralytics>=8.4.142`, and `>=8.4.155` for Core AI. Core
 segment, pose, and OBB. Core AI assets keep the package default raw head (`nms=None`), which the SDK decodes with its
 existing Swift NMS: on an iPhone 17 Pro it is about twice as fast in inference as both the Core AI end-to-end head and
 the Core ML assets ([docs/performance.md](docs/performance.md#-core-ai-backend)). Core AI has no NMS operator, so there
-is no NMS pipeline stage as in Core ML, and the Ultralytics package has no int8 Core AI export, so Core AI assets are
-FP16 and roughly twice the download size of the int8 Core ML assets. Both formats carry the same Ultralytics metadata
-keys and values (`task`, `names`, `imgsz`, `stride`, `end2end`, ...), and the SDK decodes either head by output shape.
+is no NMS pipeline stage as in Core ML. The official Core AI assets are FP16, roughly twice the download size of the
+int8 Core ML assets. `ultralytics>=8.4.249` also exports INT8 (`quantize=8`) and W8A16 (`quantize="w8a16"`) Core AI
+models, which the SDK loads the same way. On an iPhone 17 Pro with hardware acceleration, all three tested Core AI
+precisions of YOLO26n were faster end to end than Core ML for all seven tasks
+([docs/performance.md](docs/performance.md#ios-273-results)).
+Both formats carry the same Ultralytics metadata keys (`task`, `names`, `imgsz`, `stride`, `end2end`, ...),
+and the SDK decodes either head by output shape.
 With `useGpu` true (hardware acceleration) Core AI places the model across the Neural Engine, GPU and CPU; `useGpu`
-false pins it to the CPU. Classification, semantic, and depth retain their native outputs. LiteRT uses `nms=None`
+false pins it to the CPU. Semantic, depth, and classification retain their native outputs. LiteRT uses `nms=None`
 for raw one-to-many outputs with Android-side NMS. `nms=True` embeds NMS where supported. The `end2end` metadata
 field describes the exported graph; use `nms` to configure exports.
 
@@ -183,7 +187,7 @@ Ready to integrate YOLO into your own project? Explore the Swift Package and exa
 Add the `UltralyticsYOLO` package to your app with Swift Package Manager:
 
 ```swift
-.package(url: "https://github.com/ultralytics/yolo-ios-app.git", from: "8.9.24")
+.package(url: "https://github.com/ultralytics/yolo-ios-app.git", from: "8.9.25")
 ```
 
 Or with CocoaPods:

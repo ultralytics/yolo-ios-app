@@ -165,7 +165,8 @@ public final class SemanticSegmenter: BasePredictor, @unchecked Sendable {
     // Phase 1 — argmax over classes into `classMap`, iterating class-major: for each class plane sweep the output
     // pixels, keeping a running best score/index. For NCHW (the YOLO export layout) each plane is contiguous, so
     // reads stay sequential — far cheaper than a per-pixel inner loop over classes, which reads H*W apart. Ties
-    // keep the lowest class index (argmax semantics). Strides keep it correct for an NHWC layout too.
+    // keep the lowest class index (argmax semantics). Strides keep it correct for an NHWC layout too. Contiguous rows
+    // update 8 pixels per step with SIMD: a scalar compare per pixel costs ~2.5 ms per 640x640 frame of 19 classes.
     if classCount == 1 {
       for y in 0..<outputHeight {
         let srcRow = (y + outputY) * rowStride + outputX * colStride
@@ -180,15 +181,36 @@ public final class SemanticSegmenter: BasePredictor, @unchecked Sendable {
         best.withUnsafeMutableBufferPointer { bb in
           for c in 0..<classCount {
             let classBase = c * classStride
+            let classIndex = Int32(c)
             for y in 0..<outputHeight {
-              let srcRow = classBase + (y + outputY) * rowStride + outputX * colStride
+              let src = pointer + classBase + (y + outputY) * rowStride + outputX * colStride
               let outRow = y * outputWidth
-              for x in 0..<outputWidth {
-                let score = pointer[srcRow + x * colStride]
+              var x = 0
+              if colStride == 1 {
+                let best = UnsafeMutableRawPointer(bb.baseAddress! + outRow)
+                let index = UnsafeMutableRawPointer(cm.baseAddress! + outRow)
+                let lane = SIMD8<Int32>(repeating: classIndex)
+                while x + 8 <= outputWidth {
+                  let offset = x * MemoryLayout<Float>.stride  // Float and Int32 are both 4 bytes
+                  let score = UnsafeRawPointer(src + x).loadUnaligned(as: SIMD8<Float>.self)
+                  let current = best.loadUnaligned(fromByteOffset: offset, as: SIMD8<Float>.self)
+                  let better = score .> current
+                  best.storeBytes(
+                    of: current.replacing(with: score, where: better), toByteOffset: offset,
+                    as: SIMD8<Float>.self)
+                  index.storeBytes(
+                    of: index.loadUnaligned(fromByteOffset: offset, as: SIMD8<Int32>.self)
+                      .replacing(with: lane, where: better), toByteOffset: offset,
+                    as: SIMD8<Int32>.self)
+                  x += 8
+                }
+              }
+              for x in x..<outputWidth {
+                let score = src[x * colStride]
                 let oi = outRow + x
                 if score > bb[oi] {
                   bb[oi] = score
-                  cm[oi] = Int32(c)
+                  cm[oi] = classIndex
                 }
               }
             }

@@ -113,7 +113,7 @@ iOS 应用的模型注册表是 [`RemoteModels.swift`](YOLOiOSApp/YOLOiOSApp/Rem
 | `quantize`       | `8`                                     | `16`                                    | `w8a32`                                 |
 | `imgsz`          | 分类 `224`；其余 `640`                  | 分类 `224`；其余 `640`                  | 分类 `224`；其余 `640`                  |
 | `nms`            | `False`                                 | `None`                                  | `None`                                  |
-| `end2end` 元数据 | cls/sem/depth 为 `False`；其余为 `True` | `False`                                 | `False`                                 |
+| `end2end` 元数据 | sem/depth/cls 为 `False`；其余为 `True` | `False`                                 | `False`                                 |
 | 校准             | 导出器默认值                            | 无（FP16）                              | 无（动态范围量化）                      |
 | 预处理           | Vision                                  | Swift（letterbox、Accelerate）          | Android 原生                            |
 | 后处理           | Swift                                   | Swift（含 NMS）                         | Android 原生                            |
@@ -122,10 +122,12 @@ iOS 应用的模型注册表是 [`RemoteModels.swift`](YOLOiOSApp/YOLOiOSApp/Rem
 Core AI 资源保留包默认的原始头（`nms=None`），由 SDK 现有的 Swift NMS 解码：在 iPhone 17 Pro 上，其推理速度约为
 Core AI 端到端头和 Core ML 资源的两倍（[docs/performance.md](docs/performance.md#-core-ai-backend)）。
 当 `useGpu` 为 true（硬件加速）时，Core AI 会将模型分配到 Neural Engine、GPU 和 CPU 上；`useGpu` 为 false 时固定在 CPU 上运行。
-Core AI 没有 NMS 算子，因此不存在 Core ML 那样的 NMS 流水线阶段；Ultralytics 包也没有 int8 Core AI 导出，
-所以 Core AI 资源为 FP16，下载体积约为 int8 Core ML 资源的两倍。两种格式携带相同的 Ultralytics 元数据键和值
+Core AI 没有 NMS 算子，因此不存在 Core ML 那样的 NMS 流水线阶段。官方 Core AI 资源为 FP16，下载体积约为 int8 Core ML 资源的两倍。
+`ultralytics>=8.4.249` 还可导出 INT8（`quantize=8`）和 W8A16（`quantize="w8a16"`）Core AI 模型，SDK 以相同方式加载：
+在启用硬件加速的 iPhone 17 Pro 上，YOLO26n 的这三种 Core AI 精度在全部七个任务上的端到端速度都快于 Core ML 资源
+（[docs/performance.md](docs/performance.md#ios-273-results)）。两种格式携带相同的 Ultralytics 元数据键
 （`task`、`names`、`imgsz`、`stride`、`end2end` 等），SDK 根据输出形状解码任一种头；
-分类、语义分割和深度保留原生输出。LiteRT 使用 `nms=None` 导出原始一对多输出，由 Android 端执行 NMS。
+语义分割、深度和分类保留原生输出。LiteRT 使用 `nms=None` 导出原始一对多输出，由 Android 端执行 NMS。
 `nms=True` 在支持的格式中嵌入 NMS。`end2end` 元数据字段描述导出图；请使用 `nms` 配置导出。
 
 ### Core ML 与 Core AI 发布工作流
@@ -177,7 +179,7 @@ w8a32 `.tflite` 资源。此动态范围格式使用 int8 权重和 FP32 激活�
 使用 Swift Package Manager 将 `UltralyticsYOLO` package 添加到你的应用：
 
 ```swift
-.package(url: "https://github.com/ultralytics/yolo-ios-app.git", from: "8.9.24")
+.package(url: "https://github.com/ultralytics/yolo-ios-app.git", from: "8.9.25")
 ```
 
 或使用 CocoaPods：

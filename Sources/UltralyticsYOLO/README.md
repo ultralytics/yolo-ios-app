@@ -56,7 +56,7 @@ Alternatively, declare the dependency in your own `Package.swift`:
 ```swift
 // In your Package.swift dependencies array
 dependencies: [
-    .package(url: "https://github.com/ultralytics/yolo-ios-app.git", from: "8.9.24")
+    .package(url: "https://github.com/ultralytics/yolo-ios-app.git", from: "8.9.25")
 ]
 
 // In your target's dependencies
@@ -327,7 +327,7 @@ With `ultralytics>=8.4.142`, use `nms=False` to reproduce the shipped NMS-free C
 pose, and OBB use the one-to-one head. For the opt-in Core AI assets pass `--formats coreai` to the script, or export
 with `format="coreai", quantize=16` (macOS 26 or later on Apple silicon, `ultralytics>=8.4.155`, `coreai-torch>=0.4.2`). Core AI assets keep the raw one-to-many head, which the SDK decodes with its existing Swift NMS and
 which measured about twice as fast on device ([docs/performance.md](../../docs/performance.md#-core-ai-backend)).
-Classification, semantic, and depth retain their native outputs. For Core ML, use `nms=None` for raw one-to-many
+Semantic, depth, and classification retain their native outputs. For Core ML, use `nms=None` for raw one-to-many
 outputs with Swift-side NMS, or `nms=True` for embedded NMS on supported tasks. Core AI has no NMS operator, so
 `nms=True` does not apply to it. With `useGpu: true` (hardware acceleration) Core AI places the model across the
 Neural Engine, GPU and CPU; `useGpu: false` pins it to the CPU. The predictors decode the actual Vision observations and tensor

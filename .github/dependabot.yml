@@ -13,6 +13,7 @@ updates:
     open-pull-requests-limit: 3
     labels:
       - dependencies
+      - automerge # merged by ultralytics/actions github-report once CI passes
 
   - package-ecosystem: github-actions
     directory: "/.github/workflows"

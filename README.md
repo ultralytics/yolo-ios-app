@@ -189,13 +189,6 @@ Add the `UltralyticsYOLO` package to your app with Swift Package Manager:
 .package(url: "https://github.com/ultralytics/yolo-ios-app.git", from: "8.9.25")
 ```
 
-Or with CocoaPods, from this repository's release tag. CocoaPods trunk became read-only in December 2026, so 8.9.24 is
-the last trunk release:
-
-```ruby
-pod 'UltralyticsYOLO', :git => 'https://github.com/ultralytics/yolo-ios-app.git', :tag => 'v8.9.25'
-```
-
 Then `import UltralyticsYOLO` and use the `YOLO` class — see the [Swift Package README](https://github.com/ultralytics/yolo-ios-app/tree/main/Sources/UltralyticsYOLO) for full usage. The same `UltralyticsYOLO` package powers both this native iOS app and the [Ultralytics YOLO Flutter plugin](https://github.com/ultralytics/yolo-flutter-app), keeping one source of truth across platforms.
 
 ## Import a custom model from Ultralytics Platform

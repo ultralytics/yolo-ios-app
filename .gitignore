@@ -8,7 +8,6 @@ trae_config.yml
 # Xcode GitIgnore ------------------------------------------------------------------------------------------------------
 # gitignore contributors: remember to update Global/Xcode.gitignore, Objective-C.gitignore & Swift.gitignore
 Pods/
-Podfile.lock
 *.xcworkspace
 
 ## User settings

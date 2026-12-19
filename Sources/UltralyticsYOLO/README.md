@@ -70,17 +70,6 @@ dependencies: [
 
 Once added, the package is integrated automatically.
 
-### CocoaPods
-
-CocoaPods trunk became read-only in December 2026, so 8.9.24 is the last `UltralyticsYOLO` release on it. Install
-newer releases from this repository's tag in your `Podfile`:
-
-```ruby
-pod 'UltralyticsYOLO', :git => 'https://github.com/ultralytics/yolo-ios-app.git', :tag => 'v8.9.25'
-```
-
-Then run `pod install`.
-
 ## 💡 Usage
 
 The YOLO Swift Package primarily provides two main components: the **`YOLO` class** for inference and **`YOLOCamera` / `YOLOView`** for real-time camera integration.

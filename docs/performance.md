@@ -9,7 +9,8 @@ Canonical record of the on-device and host profiling behind the Ultralytics YOLO
 
 ## 📱 Test Setup
 
-- **Device (ground truth):** [iPhone 17 Pro](https://support.apple.com/en-us/125090) with 12 GB memory and iOS 27.0.1.
+- **Device (ground truth):** [iPhone 17 Pro](https://support.apple.com/en-us/125090) with 12 GB memory, iOS 27.0.1
+  for the Core ML benchmark and iOS 27.2.1 for the current Core AI results.
   Its A19 Pro has a 6-core CPU (2 Performance and 4 Efficiency cores), 6-core GPU with Neural Accelerators, and
   16-core Neural Engine.
 - **Host (relative screening only):** Apple M4 Pro, `coremltools`.
@@ -66,7 +67,69 @@ the Core ML path uses. `useGpu: true` means hardware acceleration: Core AI place
 GPU and CPU. `useGpu: false` pins it to the CPU. Both heads decode by output shape, so nothing in the SDK is tied to
 one head.
 
-### On-Device Results
+### iOS 27.2.1 Results
+
+Every Core AI precision of YOLO26n is faster end to end than the shipped Core ML assets for all seven tasks, and INT8 is
+the fastest for every task but classification. iPhone 17 Pro, iOS 27.2.1, Release build, `useGpu: true`, the SDK's
+`YOLO(image)` call on `bus.jpg` (`boats.jpg` for OBB) predecoded to a BGRA pixel buffer. Each value is the median of 3
+interleaved rounds of 15 calls after 3 warmup calls, with a task's models loaded together. Core ML is the shipped INT8
+NMS-free asset. The Core AI models use the raw head (`nms=None`), exported with `ultralytics` 8.4.249 at 640 (224 for
+classify):
+
+```python
+from ultralytics import YOLO
+from ultralytics.cfg import TASK2CALIBRATIONDATA
+
+model = YOLO("yolo26n.pt")
+model.export(format="coreai", quantize=16, imgsz=640)  # FP16, the official assets
+model.export(format="coreai", quantize="w8a16", imgsz=640)  # INT8 weights
+data = TASK2CALIBRATIONDATA[model.task]
+model.export(format="coreai", quantize=8, data=data, imgsz=640)  # INT8 weights and activations
+```
+
+Total milliseconds:
+
+| Model         | Task     | Core ML INT8 ✅ | Core AI FP16 ✅ | Core AI W8A16 | Core AI INT8 |
+| ------------- | -------- | --------------- | --------------- | ------------- | ------------ |
+| YOLO26n       | Detect   | 3.17            | 2.61            | 2.55          | **2.35**     |
+| YOLO26s       | Detect   | 4.61            | 4.06            | 4.05          | **3.34**     |
+| YOLO26m       | Detect   | 8.18            | 10.19           | 8.33          | **5.25**     |
+| YOLO26l       | Detect   | 10.46           | 12.13           | 10.12         | **6.94**     |
+| YOLO26x       | Detect   | 21.68           | 26.63           | 20.58         | **12.92**    |
+| YOLO26n-seg   | Segment  | 4.29            | 3.74            | 4.09          | **3.38**     |
+| YOLO26n-sem   | Semantic | 4.42            | 4.34            | 4.34          | **4.26**     |
+| YOLO26n-depth | Depth    | 4.56            | 4.45            | 4.34          | **3.76**     |
+| YOLO26n-cls   | Classify | 1.83            | 0.99            | **0.91**      | 0.96         |
+| YOLO26n-pose  | Pose     | 3.05            | 2.56            | 2.54          | **2.30**     |
+| YOLO26n-obb   | OBB      | 4.54            | 2.96            | 2.97          | **2.58**     |
+
+Per-stage milliseconds of the Core AI INT8 models (pre / inference / post): detect 0.99 / 1.33 / 0.05, segment
+1.05 / 1.66 / 0.68, semantic 1.04 / 2.21 / 1.05, depth 1.04 / 1.92 / 0.78, classify 0.61 / 0.35 / 0.00, pose
+0.98 / 1.31 / 0.02, OBB 1.14 / 1.20 / 0.21.
+
+- **INT8 for the larger models.** Core AI INT8 is 1.4x to 1.7x faster than Core ML for YOLO26s to x, while FP16 YOLO26m,
+  l and x take 16% to 25% longer than the INT8 Core ML assets.
+- **Preprocessing** is about 1 ms per 640 frame, most of it the Core Image letterbox render (0.6–0.8 ms). Core ML does
+  this inside its inference time. A plain, non-color-managed `CIContext` saved only about 0.1 ms, and converting the
+  8-bit planes straight into the input tensor saved nothing measurable. Tracked in
+  [#321](https://github.com/ultralytics/yolo-ios-app/issues/321).
+- **Swift postprocessing** is vectorized: segment and OBB prefilter anchors by their class maximum with `vDSP_vmax`, as
+  detect does, pose decodes anchors in one pass, and the semantic argmax updates 8 pixels per step with SIMD (1.05 ms
+  for 19 classes at 640, of which 0.83 ms is the argmax). OBB NMS compares every pair with the probabilistic IoU of
+  Ultralytics Python (`batch_probiou`).
+- **Semantic** still returns logits: the class map in the graph would cut its postprocessing to about 0.3 ms, as in
+  Core ML, but under hardware acceleration it agreed with the logits argmax on only 46% of pixels on iOS 27.2.1, against
+  99.7% on the CPU ([apple/coreai-torch#116](https://github.com/apple/coreai-torch/issues/116)).
+- **Neural Engine compile failures** make Core AI run a slower fallback without an error. The Ultralytics exporter
+  avoids the two that YOLO26 models hit: INT8 `ConvTranspose2d` weights
+  ([apple/coreai-torch#170](https://github.com/apple/coreai-torch/issues/170)) and `align_corners=True` bilinear
+  resizing next to INT8 weights ([apple/coreai-torch#171](https://github.com/apple/coreai-torch/issues/171)). Without
+  these workarounds, W8A16 and INT8 depth run 2.2–2.9x slower and W8A16 segmentation 1.6x slower.
+- The results match across formats: detect finds the same 5 boxes on `bus.jpg`, pose the same 4 people, classify the
+  same top-1 class, and OBB the same 30 boxes on `boats.jpg`. Semantic finds 12 classes in Core ML, FP16 and W8A16 and
+  11 in INT8, and segment finds 5 instances with the raw head against 4 with the Core ML NMS-free head.
+
+### iOS 27.0 Head and Precision Study
 
 Apples-to-apples comparison on one device: every row is the same YOLO26n weights exported to a different format,
 precision or head, run through the same SDK call (`predictOnImage`) on the same image. iPhone 17 Pro, iOS 27.0, Release
@@ -149,8 +212,9 @@ official assets. "End-to-end" is the NMS-free head in the graph (`nms=False`); "
 
 Findings:
 
-- **End to end, Core AI and Core ML are close.** The official Core AI raw-head assets are ahead for detect (3.73
-  against 4.05–4.59 ms), OBB and classify, tied for segment and pose, and behind for semantic and depth.
+- **End to end on iOS 27.0, before the SDK's vectorized postprocessing, Core AI and Core ML were close.** The FP16
+  raw-head assets were ahead for detect (3.73 against 4.05–4.59 ms), OBB and classify, tied for segment and pose, and
+  behind for semantic and depth. See [iOS 27.2.1 Results](#ios-2721-results) for the current SDK.
 - **Core AI's model time is about half of Core ML's with the raw head** (detect 2.05 against 3.58–4.58 ms inference),
   but about 1.2 ms of CPU preprocessing per frame and the Swift NMS give most of that back. Preprocessing is the next
   lever: Core ML gets it from Vision inside its inference time.
@@ -159,28 +223,28 @@ Findings:
 - **The raw head helps Core AI much more than Core ML.** Core AI's end-to-end head pays a fixed `topk` cost at the
   Neural Engine boundary ([apple/coreai-torch#66](https://github.com/apple/coreai-torch/issues/66)), so its raw head is
   the official recipe: `model.export(format="coreai", quantize=16, imgsz=640)`.
-- **Semantic is slower on Core AI end to end** (8.55 against 4.86–4.95 ms): its output is 4-D logits and the Swift
-  argmax costs 3.8 ms, while the Core ML export emits a class map. Emitting the class map from the Core AI graph was
-  tested and rejected: under hardware acceleration it returns a wrong map (class 0 on 200,317 pixels against about
-  84,000 in every other variant), while the same asset is correct on the CPU.
-  Reported as [apple/coreai-torch#116](https://github.com/apple/coreai-torch/issues/116); the Swift argmax is tracked in
-  [#322](https://github.com/ultralytics/yolo-ios-app/issues/322).
-- **Depth is slower on Core AI** by the preprocessing cost (7.87 against 6.42 ms); model time is equal. Tracked in
-  [#321](https://github.com/ultralytics/yolo-ios-app/issues/321).
+- **Semantic was slower on Core AI end to end** (8.55 against 4.86–4.95 ms): its output is 4-D logits and the scalar
+  Swift argmax cost 3.8 ms, while the Core ML export emits a class map. Emitting the class map from the Core AI graph
+  was tested and rejected: under hardware acceleration it returns a wrong map (class 0 on 200,317 pixels against about
+  84,000 in every other variant), while the same asset is correct on the CPU
+  ([apple/coreai-torch#116](https://github.com/apple/coreai-torch/issues/116)).
+- **Depth was slower on Core AI** by the preprocessing cost (7.87 against 6.42 ms); model time was equal.
 - **CPU only, Core AI is 1.5–2x slower than Core ML** for every 640 task; only classify is faster.
 - **The FP16 end-to-end pose asset returns no detections under hardware acceleration**
   ([apple/coreai-torch#115](https://github.com/apple/coreai-torch/issues/115)); it is correct on the CPU, as FP32, and
   as the raw head, so the raw-head recipe avoids it.
-- **Swift NMS cost grows with object count.** On `bus.jpg` it is 0.3–1.3 ms. On a dense aerial OBB scene
-  postprocessing reached 4.7 ms and the raw-head total 10.9 ms against 9.0 ms for Core ML.
+- **Swift NMS cost grows with object count.** On `bus.jpg` it was 0.3–1.3 ms. On a dense aerial OBB scene, with the
+  polygon-clipping IoU that probabilistic IoU has since replaced, postprocessing reached 4.7 ms and the raw-head total
+  10.9 ms against 9.0 ms for Core ML.
 - **Load time**: the first load of an `.aimodel` specializes it once (0.6–3 s for nano, 2–7 s for the largest models);
   afterwards it loads from the system cache in tens of milliseconds, against a Core ML compile of about 1–2 s on every
   launch for a bundled `.mlpackage`. Switching between already-specialized Core AI models in the app is visibly faster than switching between Core ML models.
 - **Stability**: a 22,000-inference soak on the device did not reproduce
   [apple/coreai-torch#75](https://github.com/apple/coreai-torch/issues/75), and detect s/m/l/x plus the x model of
   every other task load and return correct results.
-- Core AI assets are FP16 because the Ultralytics package has no int8 Core AI export; the shipped Core ML assets are
-  INT8, so a Core AI asset is roughly twice the download size.
+- The official Core AI assets are FP16, roughly twice the download size of the INT8 Core ML assets. W8A16 and INT8
+  Core AI models from `ultralytics>=8.4.249` are about the size of the Core ML assets, see
+  [iOS 27.2.1 Results](#ios-2721-results).
 
 Two SDK fixes came out of these runs. The input tensor is allocated once and filled in bulk (`NDArray(scalars:)` copied
 it element by element, about 55 ms per 640 × 640 frame). And a load that fails is retried once after evicting the

@@ -122,8 +122,10 @@ iOS 应用的模型注册表是 [`RemoteModels.swift`](YOLOiOSApp/YOLOiOSApp/Rem
 Core AI 资源保留包默认的原始头（`nms=None`），由 SDK 现有的 Swift NMS 解码：在 iPhone 17 Pro 上，其推理速度约为
 Core AI 端到端头和 Core ML 资源的两倍（[docs/performance.md](docs/performance.md#-core-ai-backend)）。
 当 `useGpu` 为 true（硬件加速）时，Core AI 会将模型分配到 Neural Engine、GPU 和 CPU 上；`useGpu` 为 false 时固定在 CPU 上运行。
-Core AI 没有 NMS 算子，因此不存在 Core ML 那样的 NMS 流水线阶段；Ultralytics 包也没有 int8 Core AI 导出，
-所以 Core AI 资源为 FP16，下载体积约为 int8 Core ML 资源的两倍。两种格式携带相同的 Ultralytics 元数据键和值
+Core AI 没有 NMS 算子，因此不存在 Core ML 那样的 NMS 流水线阶段。官方 Core AI 资源为 FP16，下载体积约为 int8 Core ML 资源的两倍。
+`ultralytics>=8.4.249` 还可导出 INT8（`quantize=8`）和 W8A16（`quantize="w8a16"`）Core AI 模型，SDK 以相同方式加载：
+在 iPhone 17 Pro 上，YOLO26n 的每种 Core AI 精度在全部七个任务上的端到端速度都快于 Core ML 资源
+（[docs/performance.md](docs/performance.md#ios-2721-results)）。两种格式携带相同的 Ultralytics 元数据键和值
 （`task`、`names`、`imgsz`、`stride`、`end2end` 等），SDK 根据输出形状解码任一种头；
 分类、语义分割和深度保留原生输出。LiteRT 使用 `nms=None` 导出原始一对多输出，由 Android 端执行 NMS。
 `nms=True` 在支持的格式中嵌入 NMS。`end2end` 元数据字段描述导出图；请使用 `nms` 配置导出。

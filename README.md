@@ -125,9 +125,12 @@ Export scripts require `ultralytics>=8.4.142`, and `>=8.4.155` for Core AI. Core
 segment, pose, and OBB. Core AI assets keep the package default raw head (`nms=None`), which the SDK decodes with its
 existing Swift NMS: on an iPhone 17 Pro it is about twice as fast in inference as both the Core AI end-to-end head and
 the Core ML assets ([docs/performance.md](docs/performance.md#-core-ai-backend)). Core AI has no NMS operator, so there
-is no NMS pipeline stage as in Core ML, and the Ultralytics package has no int8 Core AI export, so Core AI assets are
-FP16 and roughly twice the download size of the int8 Core ML assets. Both formats carry the same Ultralytics metadata
-keys and values (`task`, `names`, `imgsz`, `stride`, `end2end`, ...), and the SDK decodes either head by output shape.
+is no NMS pipeline stage as in Core ML. The official Core AI assets are FP16, roughly twice the download size of the
+int8 Core ML assets. `ultralytics>=8.4.249` also exports INT8 (`quantize=8`) and W8A16 (`quantize="w8a16"`) Core AI
+models, which the SDK loads the same way: on an iPhone 17 Pro every Core AI precision of YOLO26n is faster end to end
+than the Core ML assets for all seven tasks ([docs/performance.md](docs/performance.md#ios-2721-results)).
+Both formats carry the same Ultralytics metadata keys and values (`task`, `names`, `imgsz`, `stride`, `end2end`, ...),
+and the SDK decodes either head by output shape.
 With `useGpu` true (hardware acceleration) Core AI places the model across the Neural Engine, GPU and CPU; `useGpu`
 false pins it to the CPU. Classification, semantic, and depth retain their native outputs. LiteRT uses `nms=None`
 for raw one-to-many outputs with Android-side NMS. `nms=True` embeds NMS where supported. The `end2end` metadata

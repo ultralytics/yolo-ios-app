@@ -34,7 +34,7 @@ jobs:
     if: github.repository == 'ultralytics/yolo-ios-app' && github.actor == 'glenn-jocher'
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
     outputs:
       new_version: ${{ steps.check_version.outputs.new_version }}
       current_tag: ${{ steps.check_version.outputs.current_tag }}
@@ -43,11 +43,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
         with:
-          fetch-depth: 0
-          token: ${{ secrets._GITHUB_TOKEN }}
           ref: ${{ inputs.source_branch || 'main' }}
-      - uses: ultralytics/actions/setup-uv@main
-      - run: uv pip install --no-cache ultralytics-actions
       - id: check_version
         shell: python
         env:
@@ -72,9 +68,12 @@ jobs:
               raise SystemExit(r.stderr.strip() or 'gh release view failed')
           new_version = r.returncode != 0
 
-          os.system(f'echo "new_version={str(new_version).lower()}" >> $GITHUB_OUTPUT')
-          os.system(f'echo "current_tag={current_tag}" >> $GITHUB_OUTPUT')
-          os.system(f'echo "marketing_version={marketing_version}" >> $GITHUB_OUTPUT')
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+              f.write(
+                  f"new_version={str(new_version).lower()}\n"
+                  f"current_tag={current_tag}\n"
+                  f"marketing_version={marketing_version}\n"
+              )
 
           if new_version:
               print(f'New marketing version {current_tag} detected ✅')
@@ -92,13 +91,12 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
-          token: ${{ secrets._GITHUB_TOKEN }}
           ref: ${{ inputs.source_branch || 'main' }}
       - uses: ultralytics/actions/setup-uv@main
       - run: uv pip install --no-cache ultralytics-actions
       - name: Create tag and release
         env:
-          GITHUB_TOKEN: ${{ secrets._GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CURRENT_TAG: ${{ needs.check.outputs.current_tag }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: |
@@ -108,7 +106,9 @@ jobs:
             git tag -a "$CURRENT_TAG" -m "$(git log -1 --pretty=%B)"
             git push origin "$CURRENT_TAG"
           fi
-          ultralytics-actions-summarize-release
+          if ! gh release view "$CURRENT_TAG" >/dev/null 2>&1; then
+            ultralytics-actions-summarize-release
+          fi
           uv cache prune --ci
 
   testflight:
@@ -133,17 +133,20 @@ jobs:
           xcodebuild -version
 
       - name: Prepare testflight branch (single commit)
+        env:
+          SOURCE_BRANCH: ${{ inputs.source_branch || 'main' }}
+          VERSION: ${{ needs.check.outputs.marketing_version }}
         run: |
           git config user.name "UltralyticsAssistant"
           git config user.email "web@ultralytics.com"
           git fetch origin
 
           # Create testflight branch from source
-          git checkout -B testflight origin/${{ inputs.source_branch || 'main' }}
+          git checkout -B testflight "origin/$SOURCE_BRANCH"
 
           # Squash all commits into one
           FIRST_COMMIT=$(git rev-list --max-parents=0 HEAD)
-          git reset --soft $FIRST_COMMIT
+          git reset --soft "$FIRST_COMMIT"
 
           # Resolve dependencies and include the SPM pin file when present. With no remote package
           # dependencies, SPM does not emit a Package.resolved, so only force-add it if it exists.
@@ -158,7 +161,7 @@ jobs:
           fi
 
           # Single commit named for the version; Xcode Cloud assigns the build number when it distributes
-          git commit -m "v${{ needs.check.outputs.marketing_version }}"
+          git commit -m "v$VERSION"
 
       - name: Push to Xcode Cloud
         run: git push --force origin testflight

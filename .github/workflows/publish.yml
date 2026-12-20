@@ -43,11 +43,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
         with:
-          fetch-depth: 0
-          token: ${{ secrets._GITHUB_TOKEN }}
           ref: ${{ inputs.source_branch || 'main' }}
-      - uses: ultralytics/actions/setup-uv@main
-      - run: uv pip install --no-cache ultralytics-actions
       - id: check_version
         shell: python
         env:
@@ -67,14 +63,18 @@ jobs:
           current_tag = f'v{marketing_version}'
 
           # Gate on the release, not the tag: a run interrupted after tagging can leave the release uncreated
-          r = subprocess.run(['gh', 'release', 'view', current_tag], capture_output=True, text=True)
-          if r.returncode and 'release not found' not in r.stderr:
-              raise SystemExit(r.stderr.strip() or 'gh release view failed')
-          new_version = r.returncode != 0
+          r = subprocess.run(
+              ["gh", "api", "--paginate", f"repos/{os.environ['GITHUB_REPOSITORY']}/releases?per_page=100", "--jq", ".[].tag_name"],
+              capture_output=True, text=True, check=True,
+          )
+          new_version = current_tag not in r.stdout.splitlines()
 
-          os.system(f'echo "new_version={str(new_version).lower()}" >> $GITHUB_OUTPUT')
-          os.system(f'echo "current_tag={current_tag}" >> $GITHUB_OUTPUT')
-          os.system(f'echo "marketing_version={marketing_version}" >> $GITHUB_OUTPUT')
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+              f.write(
+                  f"new_version={str(new_version).lower()}\n"
+                  f"current_tag={current_tag}\n"
+                  f"marketing_version={marketing_version}\n"
+              )
 
           if new_version:
               print(f'New marketing version {current_tag} detected ✅')
@@ -92,13 +92,12 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
-          token: ${{ secrets._GITHUB_TOKEN }}
           ref: ${{ inputs.source_branch || 'main' }}
       - uses: ultralytics/actions/setup-uv@main
       - run: uv pip install --no-cache ultralytics-actions
       - name: Create tag and release
         env:
-          GITHUB_TOKEN: ${{ secrets._GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CURRENT_TAG: ${{ needs.check.outputs.current_tag }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: |
@@ -133,17 +132,20 @@ jobs:
           xcodebuild -version
 
       - name: Prepare testflight branch (single commit)
+        env:
+          SOURCE_BRANCH: ${{ inputs.source_branch || 'main' }}
+          VERSION: ${{ needs.check.outputs.marketing_version }}
         run: |
           git config user.name "UltralyticsAssistant"
           git config user.email "web@ultralytics.com"
           git fetch origin
 
           # Create testflight branch from source
-          git checkout -B testflight origin/${{ inputs.source_branch || 'main' }}
+          git checkout -B testflight "origin/$SOURCE_BRANCH"
 
           # Squash all commits into one
           FIRST_COMMIT=$(git rev-list --max-parents=0 HEAD)
-          git reset --soft $FIRST_COMMIT
+          git reset --soft "$FIRST_COMMIT"
 
           # Resolve dependencies and include the SPM pin file when present. With no remote package
           # dependencies, SPM does not emit a Package.resolved, so only force-add it if it exists.
@@ -158,7 +160,7 @@ jobs:
           fi
 
           # Single commit named for the version; Xcode Cloud assigns the build number when it distributes
-          git commit -m "v${{ needs.check.outputs.marketing_version }}"
+          git commit -m "v$VERSION"
 
       - name: Push to Xcode Cloud
         run: git push --force origin testflight

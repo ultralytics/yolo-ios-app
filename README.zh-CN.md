@@ -84,13 +84,13 @@ var body: some View {
 | ----------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------ |
 | Core ML int8 `.mlpackage.zip` | iOS 应用、Swift package、iOS/macOS 上的 Flutter | [yolo-ios-app `v8.3.0`](https://github.com/ultralytics/yolo-ios-app/releases/tag/v8.3.0)         |
 | Core AI FP16 `.aimodel.zip`   | 可选启用：iOS 27+ 上的 iOS 应用、Swift package  | [yolo-ios-app `v8.3.0`](https://github.com/ultralytics/yolo-ios-app/releases/tag/v8.3.0)         |
-| LiteRT w8a32 `.tflite`        | Android 上的 Flutter                            | [yolo-flutter-app `v0.6.6`](https://github.com/ultralytics/yolo-flutter-app/releases/tag/v0.6.6) |
+| LiteRT int8 `.tflite`         | Android 上的 Flutter                            | [yolo-flutter-app `v0.7.0`](https://github.com/ultralytics/yolo-flutter-app/releases/tag/v0.7.0) |
 
 URL 模式：
 
 - Core ML：`https://github.com/ultralytics/yolo-ios-app/releases/download/v8.3.0/<model>.mlpackage.zip`
 - Core AI（可选启用）：`https://github.com/ultralytics/yolo-ios-app/releases/download/v8.3.0/<model>.aimodel.zip`
-- LiteRT：`https://github.com/ultralytics/yolo-flutter-app/releases/download/v0.6.6/<model>_w8a32.tflite`
+- LiteRT：`https://github.com/ultralytics/yolo-flutter-app/releases/download/v0.7.0/<model>_int8.tflite`
 
 Core ML（`.mlpackage`）仍是默认格式。Core AI（`.aimodel`）是面向 iOS 27 及更高版本真机的可选功能：传入 `.aimodel` 路径或
 `.aimodel.zip` URL 即可启用。更早的 iOS 版本和 iOS 模拟器不支持 Core AI。实测的取舍见
@@ -109,11 +109,11 @@ iOS 应用的模型注册表是 [`RemoteModels.swift`](YOLOiOSApp/YOLOiOSApp/Rem
 | 任务             | detect、seg、sem、depth、cls、pose、obb | detect、seg、sem、depth、cls、pose、obb | detect、seg、sem、depth、cls、pose、obb |
 | 格式             | `.mlpackage.zip`                        | `.aimodel.zip`                          | `.tflite`                               |
 | 运行环境         | iOS 13+、iOS 模拟器                     | iOS 27+ 真机                            | Android                                 |
-| `quantize`       | `8`                                     | `16`                                    | `w8a32`                                 |
+| `quantize`       | `8`                                     | `16`                                    | `8`                                     |
 | `imgsz`          | 分类 `224`；其余 `640`                  | 分类 `224`；其余 `640`                  | 分类 `224`；其余 `640`                  |
 | `nms`            | `False`                                 | `None`                                  | `None`                                  |
 | `end2end` 元数据 | sem/depth/cls 为 `False`；其余为 `True` | `False`                                 | `False`                                 |
-| 校准             | 导出器默认值                            | 无（FP16）                              | 无（动态范围量化）                      |
+| 校准             | 导出器默认值                            | 无（FP16）                              | 导出器默认值（按任务校准数据集）        |
 | 预处理           | Vision                                  | Swift（letterbox、Accelerate）          | Android 原生                            |
 | 后处理           | Swift                                   | Swift（含 NMS）                         | Android 原生                            |
 
@@ -160,9 +160,10 @@ uv run python scripts/export-models.py --formats coreai --upload --repo ultralyt
 ### Android LiteRT 对应资源
 
 Flutter package 使用的 Android 资源在 Flutter 仓库中维护，而不在本 iOS 仓库中。其规范导出脚本是
-`ultralytics/yolo-flutter-app` 仓库中的 `scripts/export-tflite-models.py`；它将匹配的 YOLO26 任务/尺寸矩阵导出为
-w8a32 `.tflite` 资源。此动态范围格式使用 int8 权重和 FP32 激活，无需校准数据，并发布在
-`yolo-flutter-app` `v0.6.6` 中。
+`ultralytics/yolo-flutter-app` 仓库中的 `scripts/export-tflite-models.py`（需要 `ultralytics>=8.4.251`）；它将匹配的
+YOLO26 任务/尺寸矩阵导出为静态 INT8（`quantize=8`）`.tflite` 资源（int8 权重与激活、FP32 头部输出），可在
+Snapdragon 和 MediaTek NPU 以及 LiteRT GPU 和 XNNPACK CPU 后端上完整编译运行，并发布在 `yolo-flutter-app`
+`v0.7.0` 中。
 
 ## 🛠️ 快速开始
 

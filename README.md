@@ -84,13 +84,13 @@ The main YOLOiOSApp **bundles all seven nano models** (one per task: detect, seg
 | ----------------------------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------ |
 | Core ML int8 `.mlpackage.zip` | iOS app, Swift package, Flutter on iOS/macOS | [yolo-ios-app `v8.3.0`](https://github.com/ultralytics/yolo-ios-app/releases/tag/v8.3.0)         |
 | Core AI FP16 `.aimodel.zip`   | Opt-in: iOS app, Swift package on iOS 27+    | [yolo-ios-app `v8.3.0`](https://github.com/ultralytics/yolo-ios-app/releases/tag/v8.3.0)         |
-| LiteRT w8a32 `.tflite`        | Flutter on Android                           | [yolo-flutter-app `v0.6.6`](https://github.com/ultralytics/yolo-flutter-app/releases/tag/v0.6.6) |
+| LiteRT int8 `.tflite`         | Flutter on Android                           | [yolo-flutter-app `v0.7.0`](https://github.com/ultralytics/yolo-flutter-app/releases/tag/v0.7.0) |
 
 URL patterns:
 
 - Core ML: `https://github.com/ultralytics/yolo-ios-app/releases/download/v8.3.0/<model>.mlpackage.zip`
 - Core AI (opt-in): `https://github.com/ultralytics/yolo-ios-app/releases/download/v8.3.0/<model>.aimodel.zip`
-- LiteRT: `https://github.com/ultralytics/yolo-flutter-app/releases/download/v0.6.6/<model>_w8a32.tflite`
+- LiteRT: `https://github.com/ultralytics/yolo-flutter-app/releases/download/v0.7.0/<model>_int8.tflite`
 
 Core ML (`.mlpackage`) remains the default. Core AI (`.aimodel`) is an opt-in for iOS 27 and later devices: pass an
 `.aimodel` path or an `.aimodel.zip` URL. It is not available on earlier iOS versions or in the iOS Simulator. See
@@ -112,11 +112,11 @@ Flutter repo's Android export script and release assets.
 | Tasks              | detect, seg, sem, depth, cls, pose, obb | detect, seg, sem, depth, cls, pose, obb | detect, seg, sem, depth, cls, pose, obb |
 | Format             | `.mlpackage.zip`                        | `.aimodel.zip`                          | `.tflite`                               |
 | Runs on            | iOS 13+, iOS Simulator                  | iOS 27+ devices                         | Android                                 |
-| `quantize`         | `8`                                     | `16`                                    | `w8a32`                                 |
+| `quantize`         | `8`                                     | `16`                                    | `8`                                     |
 | `imgsz`            | `224` cls; `640` others                 | `224` cls; `640` others                 | `224` cls; `640` others                 |
 | `nms`              | `False`                                 | `None`                                  | `None`                                  |
 | `end2end` metadata | `False` sem/depth/cls; `True` others    | `False`                                 | `False`                                 |
-| Calibration        | exporter default                        | None (FP16)                             | None (dynamic-range)                    |
+| Calibration        | exporter default                        | None (FP16)                             | exporter default (task datasets)        |
 | Preprocessing      | Vision                                  | Swift (letterbox, Accelerate)           | Android native                          |
 | Postprocessing     | Swift                                   | Swift (with NMS)                        | Android native                          |
 
@@ -168,9 +168,10 @@ The script exports from checkpoints named `yolo26<size><suffix>.pt`, for example
 ### Android LiteRT Counterparts
 
 The Android assets used by the Flutter package are maintained in the Flutter repo, not this iOS repo. Their canonical
-export script is `scripts/export-tflite-models.py` in `ultralytics/yolo-flutter-app`; it exports the matching YOLO26
-task/size matrix as w8a32 `.tflite` assets. This dynamic-range format uses int8 weights and FP32 activations, needs no
-calibration data, and is published in `yolo-flutter-app` `v0.6.6`.
+export script is `scripts/export-tflite-models.py` in `ultralytics/yolo-flutter-app` (`ultralytics>=8.4.251`); it
+exports the matching YOLO26 task/size matrix as static INT8 (`quantize=8`) `.tflite` assets (int8 weights and
+activations with FP32 head outputs), compiling cleanly on Snapdragon and MediaTek NPUs as well as LiteRT GPU and
+XNNPACK CPU backends, and is published in `yolo-flutter-app` `v0.7.0`.
 
 ## 🛠️ Quickstart Guide
 

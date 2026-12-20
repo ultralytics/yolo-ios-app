@@ -63,10 +63,11 @@ jobs:
           current_tag = f'v{marketing_version}'
 
           # Gate on the release, not the tag: a run interrupted after tagging can leave the release uncreated
-          r = subprocess.run(['gh', 'release', 'view', current_tag], capture_output=True, text=True)
-          if r.returncode and 'release not found' not in r.stderr:
-              raise SystemExit(r.stderr.strip() or 'gh release view failed')
-          new_version = r.returncode != 0
+          r = subprocess.run(
+              ["gh", "api", "--paginate", f"repos/{os.environ['GITHUB_REPOSITORY']}/releases?per_page=100", "--jq", ".[].tag_name"],
+              capture_output=True, text=True, check=True,
+          )
+          new_version = current_tag not in r.stdout.splitlines()
 
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
               f.write(

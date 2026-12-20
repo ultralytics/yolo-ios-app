@@ -34,7 +34,7 @@ jobs:
     if: github.repository == 'ultralytics/yolo-ios-app' && github.actor == 'glenn-jocher'
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write
     outputs:
       new_version: ${{ steps.check_version.outputs.new_version }}
       current_tag: ${{ steps.check_version.outputs.current_tag }}
@@ -106,12 +106,7 @@ jobs:
             git tag -a "$CURRENT_TAG" -m "$(git log -1 --pretty=%B)"
             git push origin "$CURRENT_TAG"
           fi
-          status=$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/tags/$CURRENT_TAG")
-          if [ "$status" = "404" ]; then
-            ultralytics-actions-summarize-release
-          elif [ "$status" != "200" ]; then
-            echo "Release check failed with HTTP $status" >&2 && exit 1
-          fi
+          ultralytics-actions-summarize-release
           uv cache prune --ci
 
   testflight:

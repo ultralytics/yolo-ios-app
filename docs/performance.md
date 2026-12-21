@@ -96,18 +96,18 @@ model.export(format="coreai", quantize=16, imgsz=640)  # FP16
 Total milliseconds:
 
 | Model         | Task     | Core ML INT8 ✅ | Core AI FP16 | Core AI W8A16 | Core AI INT8 ✅ |
-| ------------- | -------- | -------------- | ------------ | ------------- | -------------- |
-| YOLO26n       | Detect   | 3.06           | 2.51         | 2.51          | **2.35**       |
-| YOLO26s       | Detect   | 4.51           | 4.06         | 4.01          | **3.46**       |
-| YOLO26m       | Detect   | 7.89           | 9.55         | 7.99          | **5.41**       |
-| YOLO26l       | Detect   | 9.29           | 11.15        | 9.40          | **6.98**       |
-| YOLO26x       | Detect   | 19.13          | 22.97        | 18.48         | **12.36**      |
-| YOLO26n-seg   | Segment  | 4.35           | 3.68         | 3.69          | **3.41**       |
-| YOLO26n-sem   | Semantic | 4.36           | 4.50         | 4.41          | **4.27**       |
-| YOLO26n-depth | Depth    | 4.69           | 4.51         | 4.39          | **3.95**       |
-| YOLO26n-cls   | Classify | 1.82           | 1.02         | **0.92**      | 0.97           |
-| YOLO26n-pose  | Pose     | 3.05           | 2.73         | 2.59          | **2.31**       |
-| YOLO26n-obb   | OBB      | 4.39           | 3.09         | 2.98          | **2.67**       |
+| ------------- | -------- | --------------- | ------------ | ------------- | --------------- |
+| YOLO26n       | Detect   | 3.06            | 2.51         | 2.51          | **2.35**        |
+| YOLO26s       | Detect   | 4.51            | 4.06         | 4.01          | **3.46**        |
+| YOLO26m       | Detect   | 7.89            | 9.55         | 7.99          | **5.41**        |
+| YOLO26l       | Detect   | 9.29            | 11.15        | 9.40          | **6.98**        |
+| YOLO26x       | Detect   | 19.13           | 22.97        | 18.48         | **12.36**       |
+| YOLO26n-seg   | Segment  | 4.35            | 3.68         | 3.69          | **3.41**        |
+| YOLO26n-sem   | Semantic | 4.36            | 4.50         | 4.41          | **4.27**        |
+| YOLO26n-depth | Depth    | 4.69            | 4.51         | 4.39          | **3.95**        |
+| YOLO26n-cls   | Classify | 1.82            | 1.02         | **0.92**      | 0.97            |
+| YOLO26n-pose  | Pose     | 3.05            | 2.73         | 2.59          | **2.31**        |
+| YOLO26n-obb   | OBB      | 4.39            | 3.09         | 2.98          | **2.67**        |
 
 Per-stage milliseconds of the Core AI INT8 models (pre / inference / post): detect 0.86 / 1.40 / 0.05, segment 0.97 /
 1.82 / 0.63, semantic 1.03 / 2.34 / 0.88, depth 0.98 / 2.04 / 0.80, classify 0.56 / 0.40 / 0.00, pose 0.90 / 1.41 /
@@ -185,18 +185,18 @@ asset on `.cpuAndNeuralEngine`.
 Total milliseconds:
 
 | Model         | Task     | Core ML INT8 ✅ | Core AI FP16 | Core AI W8A16 | Core AI INT8 ✅ |
-| ------------- | -------- | -------------- | ------------ | ------------- | -------------- |
-| YOLO26n       | Detect   | 4.08           | 3.21         | 3.22          | **3.07**       |
-| YOLO26s       | Detect   | 5.97           | 5.08         | 5.03          | **4.32**       |
-| YOLO26m       | Detect   | 10.12          | 12.20        | 10.18         | **7.20**       |
-| YOLO26l       | Detect   | 11.88          | 13.58        | 11.60         | **8.41**       |
-| YOLO26x       | Detect   | 22.16          | 26.48        | 21.76         | **14.83**      |
-| YOLO26n-seg   | Segment  | 5.31           | 4.84         | 4.83          | **4.61**       |
-| YOLO26n-sem   | Semantic | 4.96           | 3.93         | 3.87          | **3.72**       |
-| YOLO26n-depth | Depth    | 5.95           | 5.51         | 5.47          | **4.72**       |
-| YOLO26n-cls   | Classify | 2.74           | 1.38         | **1.33**      | **1.33**       |
-| YOLO26n-pose  | Pose     | 4.19           | 3.24         | 3.20          | **2.95**       |
-| YOLO26n-obb   | OBB      | 4.60           | 3.26         | 3.21          | **3.07**       |
+| ------------- | -------- | --------------- | ------------ | ------------- | --------------- |
+| YOLO26n       | Detect   | 4.08            | 3.21         | 3.22          | **3.07**        |
+| YOLO26s       | Detect   | 5.97            | 5.08         | 5.03          | **4.32**        |
+| YOLO26m       | Detect   | 10.12           | 12.20        | 10.18         | **7.20**        |
+| YOLO26l       | Detect   | 11.88           | 13.58        | 11.60         | **8.41**        |
+| YOLO26x       | Detect   | 22.16           | 26.48        | 21.76         | **14.83**       |
+| YOLO26n-seg   | Segment  | 5.31            | 4.84         | 4.83          | **4.61**        |
+| YOLO26n-sem   | Semantic | 4.96            | 3.93         | 3.87          | **3.72**        |
+| YOLO26n-depth | Depth    | 5.95            | 5.51         | 5.47          | **4.72**        |
+| YOLO26n-cls   | Classify | 2.74            | 1.38         | **1.33**      | **1.33**        |
+| YOLO26n-pose  | Pose     | 4.19            | 3.24         | 3.20          | **2.95**        |
+| YOLO26n-obb   | OBB      | 4.60            | 3.26         | 3.21          | **3.07**        |
 
 Per-stage milliseconds of the Core AI INT8 models (pre / inference / post): detect 1.22 / 1.77 / 0.09, segment 1.25 /
 2.44 / 0.90, semantic 1.23 / 1.92 / 0.59, depth 1.26 / 2.32 / 1.17, classify 0.76 / 0.57 / 0.01, pose 1.20 / 1.74 /

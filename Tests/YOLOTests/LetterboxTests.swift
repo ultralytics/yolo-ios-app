@@ -78,14 +78,16 @@ final class LetterboxTests: XCTestCase {
     for y in 0..<320 {
       let row = base.advanced(by: y * CVPixelBufferGetBytesPerRow(frame))
       for x in 0..<640 {
-        row.storeBytes(of: y < 160 ? 0xFFFF_0000 : 0xFF00_00FF, toByteOffset: x * 4, as: UInt32.self)
+        row.storeBytes(
+          of: y < 160 ? 0xFFFF_0000 : 0xFF00_00FF, toByteOffset: x * 4, as: UInt32.self)
       }
     }
     CVPixelBufferUnlockBaseAddress(frame, [])
 
     // Both are 2:1 frames → 640×320 active region with 160-pixel top/bottom bars.
     for (p, image) in [
-      (predictor(1280, 640), red.composited(over: blue)), (predictor(640, 320), CIImage(cvPixelBuffer: frame)),
+      (predictor(1280, 640), red.composited(over: blue)),
+      (predictor(640, 320), CIImage(cvPixelBuffer: frame)),
     ] {
       _ = try p.coreAIOutputs(from: image, for: request)
 
@@ -100,7 +102,8 @@ final class LetterboxTests: XCTestCase {
       ]
       for row in expected {
         for (value, reference) in zip(rgb(x: 320, y: row.y), row.rgb) {
-          XCTAssertEqual(value, reference, accuracy: 0.01, "\(image.extent.width) wide, row \(row.y)")
+          XCTAssertEqual(
+            value, reference, accuracy: 0.01, "\(image.extent.width) wide, row \(row.y)")
         }
       }
     }

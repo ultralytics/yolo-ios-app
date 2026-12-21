@@ -18,7 +18,10 @@ public final class YOLOModelCache {
 
   private static let standardizedReleaseBase =
     "https://github.com/ultralytics/yolo-ios-app/releases/download/v8.3.0/"
+  /// Bumped when release assets are replaced in place, so devices drop the stale copies. The Core AI assets have
+  /// their own revision: they moved from FP16 to INT8 without the Core ML assets changing.
   private static let standardizedAssetRevision = "mobile-standard-v1"
+  private static let standardizedCoreAIAssetRevision = "mobile-standard-v2"
 
   /// The file whose presence marks a model directory as completely extracted, by path extension.
   static let validityMarkers = ["mlpackage": "Manifest.json", "aimodel": "metadata.json"]
@@ -68,7 +71,9 @@ public final class YOLOModelCache {
   public func cacheKey(for url: URL, task: YOLOTask? = nil) -> String {
     var urlString = url.absoluteString
     if urlString.hasPrefix(Self.standardizedReleaseBase) {
-      urlString += "_\(Self.standardizedAssetRevision)"
+      let isCoreAI = url.deletingPathExtension().pathExtension == "aimodel"
+      urlString +=
+        "_\(isCoreAI ? Self.standardizedCoreAIAssetRevision : Self.standardizedAssetRevision)"
     }
     if let task {
       urlString += "_" + String(describing: task)

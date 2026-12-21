@@ -83,7 +83,7 @@ var body: some View {
 | 运行时资源                    | 使用方                                          | 发布版本                                                                                         |
 | ----------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------ |
 | Core ML int8 `.mlpackage.zip` | iOS 应用、Swift package、iOS/macOS 上的 Flutter | [yolo-ios-app `v8.3.0`](https://github.com/ultralytics/yolo-ios-app/releases/tag/v8.3.0)         |
-| Core AI FP16 `.aimodel.zip`   | 可选启用：iOS 27+ 上的 iOS 应用、Swift package  | [yolo-ios-app `v8.3.0`](https://github.com/ultralytics/yolo-ios-app/releases/tag/v8.3.0)         |
+| Core AI INT8 `.aimodel.zip`   | 可选启用：iOS 27+ 上的 iOS 应用、Swift package  | [yolo-ios-app `v8.3.0`](https://github.com/ultralytics/yolo-ios-app/releases/tag/v8.3.0)         |
 | LiteRT int8 `.tflite`         | Android 上的 Flutter                            | [yolo-flutter-app `v0.7.0`](https://github.com/ultralytics/yolo-flutter-app/releases/tag/v0.7.0) |
 
 URL 模式：
@@ -109,22 +109,22 @@ iOS 应用的模型注册表是 [`RemoteModels.swift`](YOLOiOSApp/YOLOiOSApp/Rem
 | 任务             | detect、seg、sem、depth、cls、pose、obb | detect、seg、sem、depth、cls、pose、obb | detect、seg、sem、depth、cls、pose、obb |
 | 格式             | `.mlpackage.zip`                        | `.aimodel.zip`                          | `.tflite`                               |
 | 运行环境         | iOS 13+、iOS 模拟器                     | iOS 27+ 真机                            | Android                                 |
-| `quantize`       | `8`                                     | `16`                                    | `8`                                     |
+| `quantize`       | `8`                                     | `8`                                     | `8`                                     |
 | `imgsz`          | 分类 `224`；其余 `640`                  | 分类 `224`；其余 `640`                  | 分类 `224`；其余 `640`                  |
 | `nms`            | `False`                                 | `None`                                  | `None`                                  |
 | `end2end` 元数据 | sem/depth/cls 为 `False`；其余为 `True` | `False`                                 | `False`                                 |
-| 校准             | 导出器默认值                            | 无（FP16）                              | 导出器默认值（按任务校准数据集）        |
+| 校准             | 导出器默认值                            | 按任务校准数据集                        | 导出器默认值（按任务校准数据集）        |
 | 预处理           | Vision                                  | Swift（letterbox、Accelerate）          | Android 原生                            |
 | 后处理           | Swift                                   | Swift（含 NMS）                         | Android 原生                            |
 
-导出脚本要求 `ultralytics>=8.4.142`，Core AI 要求 `>=8.4.155`。Core ML 使用 `nms=False` 为检测、实例分割、姿态和 OBB 选择无 NMS 头。
+导出脚本要求 `ultralytics>=8.4.142`，Core AI 要求 `>=8.4.252`。Core ML 使用 `nms=False` 为检测、实例分割、姿态和 OBB 选择无 NMS 头。
 Core AI 资源保留包默认的原始头（`nms=None`），由 SDK 现有的 Swift NMS 解码：在 iPhone 17 Pro 上，其推理速度约为
 Core AI 端到端头和 Core ML 资源的两倍（[docs/performance.md](docs/performance.md#-core-ai-backend)）。
-当 `useGpu` 为 true（硬件加速）时，Core AI 会优先使用 Neural Engine，并以 GPU 和 CPU 作为后备；`useGpu` 为 false 时固定在 CPU 上运行。
-Core AI 没有 NMS 算子，因此不存在 Core ML 那样的 NMS 流水线阶段。官方 Core AI 资源为 FP16，下载体积约为 int8 Core ML 资源的两倍。
-`ultralytics>=8.4.249` 还可导出 INT8（`quantize=8`）和 W8A16（`quantize="w8a16"`）Core AI 模型，SDK 以相同方式加载：
-在启用硬件加速的 iPhone 17 Pro 上，YOLO26n 的这三种 Core AI 精度在全部七个任务上的端到端速度都快于 Core ML 资源
-（[docs/performance.md](docs/performance.md#ios-273-results)）。两种格式携带相同的 Ultralytics 元数据键
+当 `useGpu` 为 true（硬件加速）时，Core AI 会优先使用 Neural Engine，并以 GPU 和 CPU 作为后备；`useGpu` 为 false 时固定在 CPU 上运行，此时 Core ML 资源约快 3 倍。
+Core AI 没有 NMS 算子，因此不存在 Core ML 那样的 NMS 流水线阶段。官方 Core AI 资源为 INT8（`quantize=8`，权重和激活，在各任务的数据集上校准），下载体积与 int8 Core ML 资源相近，是 iPhone 和 Mac 上最快的 Core AI 精度。
+SDK 以相同方式加载 FP16（`quantize=16`）和 W8A16（`quantize="w8a16"`）Core AI 模型。
+在启用硬件加速的 iPhone 17 Pro 上，INT8 Core AI 资源在 YOLO26n 全部七个任务上的端到端速度都快于 Core ML 资源，
+YOLO26s 至 x 检测快 1.3 至 1.5 倍（[docs/performance.md](docs/performance.md#ios-273-results)）。两种格式携带相同的 Ultralytics 元数据键
 （`task`、`names`、`imgsz`、`stride`、`end2end` 等），SDK 根据输出形状解码任一种头；
 语义分割、深度和分类保留原生输出。LiteRT 使用 `nms=None` 导出原始一对多输出，由 Android 端执行 NMS。
 `nms=True` 在支持的格式中嵌入 NMS。`end2end` 元数据字段描述导出图；请使用 `nms` 配置导出。
@@ -132,8 +132,8 @@ Core AI 没有 NMS 算子，因此不存在 Core ML 那样的 NMS 流水线阶�
 ### Core ML 与 Core AI 发布工作流
 
 上表记录了已发布 `v8.3.0` 二进制文件的实际尺寸。[`scripts/export-models.py`](scripts/export-models.py)
-定义官方导出、int8 Core ML 与 FP16 Core AI 设置、`.mlpackage.zip` 和 `.aimodel.zip` 打包、可选的本地应用复制步骤以及可选的 GitHub 发布上传。
-脚本默认只导出 Core ML；添加 `--formats coreai`（或 `--formats coreml coreai`）可导出可选的 Core AI 资源，这需要 Apple 芯片上的 macOS 26 或更高版本、`ultralytics>=8.4.155` 和 `coreai-torch>=0.4.2`。
+定义官方导出、int8 Core ML 与 int8 Core AI 设置、`.mlpackage.zip` 和 `.aimodel.zip` 打包、可选的本地应用复制步骤以及可选的 GitHub 发布上传。
+脚本默认只导出 Core ML；添加 `--formats coreai`（或 `--formats coreml coreai`）可导出可选的 Core AI 资源，这需要 Apple 芯片上的 macOS 26 或更高版本、`ultralytics>=8.4.252`、`coreai-torch>=0.4.2` 和 `coreai-opt>=0.5.0`。
 如果其导出矩阵发生变化，应替换 `v8.3.0` 中生成的资源并同时更新此表。
 
 ```bash

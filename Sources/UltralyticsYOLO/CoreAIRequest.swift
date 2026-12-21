@@ -12,6 +12,7 @@
 import Accelerate
 import CoreImage
 import CoreML
+import QuartzCore
 import Vision
 
 #if canImport(CoreAI)
@@ -25,13 +26,16 @@ final class CoreAIRequest: VNRequest, @unchecked Sendable {
   var outputs: [MLMultiArray] = []
 
   /// Runs the model on an RGB CHW tensor normalized to 0-1.
-  let infer: ([Float]) throws -> [MLMultiArray]
+  let infer: (UnsafeBufferPointer<Float>) throws -> [MLMultiArray]
 
-  /// BGRA render target and planar scratch reused across frames, sized to the model input.
+  /// BGRA model input and its R, G, B, A float planes, reused across frames: allocating the planes per frame costs up
+  /// to 0.4 ms in page faults at 640x640.
   let pixelBuffer: CVPixelBuffer
-  var planes: [UInt8]
+  var floats: [Float]
 
-  init(width: Int, height: Int, infer: @escaping ([Float]) throws -> [MLMultiArray]) throws {
+  init(
+    width: Int, height: Int, infer: @escaping (UnsafeBufferPointer<Float>) throws -> [MLMultiArray]
+  ) throws {
     var buffer: CVPixelBuffer?
     CVPixelBufferCreate(
       nil, width, height, kCVPixelFormatType_32BGRA,
@@ -40,7 +44,7 @@ final class CoreAIRequest: VNRequest, @unchecked Sendable {
       throw PredictorError.invalidCoreAIModel("cannot allocate the input buffer")
     }
     self.pixelBuffer = buffer
-    self.planes = [UInt8](repeating: 0, count: width * height * 4)
+    self.floats = [Float](repeating: 0, count: width * height * 4)
     self.infer = infer
     super.init(completionHandler: nil)
   }
@@ -83,8 +87,8 @@ extension BasePredictor {
   }
 
   /// Letterboxes (or center-crops for classification, stretches for depth) the image into the model input and
-  /// returns it as RGB CHW 0-1, with the same geometry as Vision's matching crop-and-scale option.
-  func coreAIInput(from image: CIImage, for request: CoreAIRequest) throws -> [Float] {
+  /// runs the model on it as RGB CHW 0-1, with the same geometry as Vision's matching crop-and-scale option.
+  func coreAIOutputs(from image: CIImage, for request: CoreAIRequest) throws -> [MLMultiArray] {
     let width = modelInputSize.width
     let height = modelInputSize.height
     let extent = image.extent
@@ -104,47 +108,66 @@ extension BasePredictor {
       )
     }
 
-    // Core Image is bottom-left origin while `padY` is measured from the top row of the model input.
     let bounds = CGRect(x: 0, y: 0, width: width, height: height)
-    let scaled = image.transformed(
-      by: CGAffineTransform(translationX: -extent.minX, y: -extent.minY)
-        .concatenating(CGAffineTransform(scaleX: gain, y: gainY))
-        .concatenating(
-          CGAffineTransform(translationX: padX, y: CGFloat(height) - padY - extent.height * gainY)))
-    // Ultralytics LetterBox padding
-    let gray = CIColor(red: 114.0 / 255, green: 114.0 / 255, blue: 114.0 / 255)
-    Self.ciContext.render(
-      scaled.composited(over: CIImage(color: gray)), to: request.pixelBuffer, bounds: bounds,
-      colorSpace: CGColorSpaceCreateDeviceRGB())
-
-    CVPixelBufferLockBaseAddress(request.pixelBuffer, .readOnly)
-    defer { CVPixelBufferUnlockBaseAddress(request.pixelBuffer, .readOnly) }
-    var source = vImage_Buffer(
-      data: CVPixelBufferGetBaseAddress(request.pixelBuffer), height: vImagePixelCount(height),
-      width: vImagePixelCount(width), rowBytes: CVPixelBufferGetBytesPerRow(request.pixelBuffer))
-    let count = width * height
-    var input = [Float](repeating: 0, count: count * 3)
-    request.planes.withUnsafeMutableBytes { planes in
-      input.withUnsafeMutableBytes { floats in
-        func plane8(_ index: Int) -> vImage_Buffer {
-          vImage_Buffer(
-            data: planes.baseAddress! + index * count, height: vImagePixelCount(height),
-            width: vImagePixelCount(width), rowBytes: width)
-        }
-        // The interleaved order in memory is B, G, R, A; planes 0-2 are reordered to R, G, B below.
-        var (blue, green, red, alpha) = (plane8(0), plane8(1), plane8(2), plane8(3))
-        vImageConvert_ARGB8888toPlanar8(
-          &source, &blue, &green, &red, &alpha, vImage_Flags(kvImageNoFlags))
-        for (channel, var plane) in [red, green, blue].enumerated() {
-          var destination = vImage_Buffer(
-            data: floats.baseAddress! + channel * count * MemoryLayout<Float>.stride,
-            height: vImagePixelCount(height), width: vImagePixelCount(width),
-            rowBytes: width * MemoryLayout<Float>.stride)
-          vImageConvert_Planar8toPlanarF(&plane, &destination, 1, 0, vImage_Flags(kvImageNoFlags))
-        }
-      }
+    CVPixelBufferLockBaseAddress(request.pixelBuffer, [])
+    defer { CVPixelBufferUnlockBaseAddress(request.pixelBuffer, []) }
+    let rowBytes = CVPixelBufferGetBytesPerRow(request.pixelBuffer)
+    let base = CVPixelBufferGetBaseAddress(request.pixelBuffer)!
+    if gain == 1, gainY == 1, let source = image.pixelBuffer,
+      CVPixelBufferGetPixelFormatType(source) == kCVPixelFormatType_32BGRA
+    {
+      // The camera delivers BGRA frames already scaled to the model input, so letterboxing or cropping one is a row
+      // copy. Rendering it through Core Image instead costs a GPU round trip of 0.6-1.0 ms for the same pixels.
+      let placed = extent.offsetBy(dx: padX - extent.minX, dy: padY - extent.minY)
+      let target = placed.intersection(bounds).integral
+      if target != bounds { memset(base, 114, rowBytes * height) }  // Ultralytics LetterBox padding
+      CVPixelBufferLockBaseAddress(source, .readOnly)
+      defer { CVPixelBufferUnlockBaseAddress(source, .readOnly) }
+      let sourceRowBytes = CVPixelBufferGetBytesPerRow(source)
+      var src = vImage_Buffer(
+        data: CVPixelBufferGetBaseAddress(source)!
+          + Int(target.minY - placed.minY) * sourceRowBytes + Int(target.minX - placed.minX) * 4,
+        height: vImagePixelCount(target.height), width: vImagePixelCount(target.width),
+        rowBytes: sourceRowBytes)
+      var dst = vImage_Buffer(
+        data: base + Int(target.minY) * rowBytes + Int(target.minX) * 4,
+        height: vImagePixelCount(target.height), width: vImagePixelCount(target.width),
+        rowBytes: rowBytes)
+      vImageCopyBuffer(&src, &dst, 4, vImage_Flags(kvImageNoFlags))
+    } else {
+      // Core Image is bottom-left origin while `padY` is measured from the top row of the model input.
+      let scaled = image.transformed(
+        by: CGAffineTransform(translationX: -extent.minX, y: -extent.minY)
+          .concatenating(CGAffineTransform(scaleX: gain, y: gainY))
+          .concatenating(
+            CGAffineTransform(
+              translationX: padX, y: CGFloat(height) - padY - extent.height * gainY)))
+      // Ultralytics LetterBox padding
+      let gray = CIColor(red: 114.0 / 255, green: 114.0 / 255, blue: 114.0 / 255)
+      Self.ciContext.render(
+        scaled.composited(over: CIImage(color: gray)), to: request.pixelBuffer, bounds: bounds,
+        colorSpace: CGColorSpaceCreateDeviceRGB())
     }
-    return input
+
+    var source = vImage_Buffer(
+      data: base, height: vImagePixelCount(height), width: vImagePixelCount(width),
+      rowBytes: rowBytes)
+    let count = width * height
+    return try request.floats.withUnsafeMutableBufferPointer { floats in
+      func plane(_ index: Int) -> vImage_Buffer {
+        vImage_Buffer(
+          data: floats.baseAddress! + index * count, height: vImagePixelCount(height),
+          width: vImagePixelCount(width), rowBytes: width * MemoryLayout<Float>.stride)
+      }
+      // The interleaved order in memory is B, G, R, A, written to planes 2, 1, 0 and 3 for an RGB CHW tensor.
+      var (blue, green, red, alpha) = (plane(2), plane(1), plane(0), plane(3))
+      var maxFloat: [Float] = [1, 1, 1, 1]
+      var minFloat: [Float] = [0, 0, 0, 0]
+      vImageConvert_ARGB8888toPlanarF(
+        &source, &blue, &green, &red, &alpha, &maxFloat, &minFloat, vImage_Flags(kvImageNoFlags))
+      tPreEnd = CACurrentMediaTime()
+      return try request.infer(UnsafeBufferPointer(rebasing: floats[..<(count * 3)]))
+    }
   }
 }
 
@@ -203,22 +226,20 @@ extension BasePredictor {
       var array: NDArray
       init(_ array: NDArray) { self.array = array }
 
-      func fill(from floats: [Float], isHalf: Bool) {
+      func fill(from floats: UnsafeBufferPointer<Float>, isHalf: Bool) {
         let count = floats.count
         if isHalf {
           Self.write(Float16.self, to: &array) { destination in
-            floats.withUnsafeBytes { source in
-              var src = vImage_Buffer(
-                data: UnsafeMutableRawPointer(mutating: source.baseAddress!), height: 1,
-                width: vImagePixelCount(count), rowBytes: source.count)
-              var dst = vImage_Buffer(
-                data: destination, height: 1, width: vImagePixelCount(count),
-                rowBytes: count * MemoryLayout<Float16>.stride)
-              vImageConvert_PlanarFtoPlanar16F(&src, &dst, vImage_Flags(kvImageNoFlags))
-            }
+            var src = vImage_Buffer(
+              data: UnsafeMutableRawPointer(mutating: floats.baseAddress!), height: 1,
+              width: vImagePixelCount(count), rowBytes: count * MemoryLayout<Float>.stride)
+            var dst = vImage_Buffer(
+              data: destination, height: 1, width: vImagePixelCount(count),
+              rowBytes: count * MemoryLayout<Float16>.stride)
+            vImageConvert_PlanarFtoPlanar16F(&src, &dst, vImage_Flags(kvImageNoFlags))
           }
         } else {
-          Self.write(Float.self, to: &array) { $0.update(from: floats, count: count) }
+          Self.write(Float.self, to: &array) { $0.update(from: floats.baseAddress!, count: count) }
         }
       }
 

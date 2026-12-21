@@ -113,14 +113,19 @@ struct MobileModelImport: Decodable {
 
 class ModelCacheManager {
   static let shared = ModelCacheManager()
+  /// Bumped when release assets are replaced in place, so devices drop the stale copies. The Core AI assets have
+  /// their own revision: they moved from FP16 to INT8 without the Core ML assets changing.
   private static let assetRevision = "mobile-standard-v1"
+  private static let coreAIAssetRevision = "mobile-standard-v2"
 
   private init() {}
 
   /// Core ML and Core AI downloads of one model are cached side by side under their own extensions.
   func modelURL(for key: String) -> URL {
-    documentsDirectory.appendingPathComponent("\(key)-\(Self.assetRevision)")
-      .appendingPathExtension(remoteModelExtension == "aimodel" ? "aimodel" : "mlmodelc")
+    let isCoreAI = remoteModelExtension == "aimodel"
+    return documentsDirectory.appendingPathComponent(
+      "\(key)-\(isCoreAI ? Self.coreAIAssetRevision : Self.assetRevision)"
+    ).appendingPathExtension(isCoreAI ? "aimodel" : "mlmodelc")
   }
 
   var customModels: [ModelEntry] {

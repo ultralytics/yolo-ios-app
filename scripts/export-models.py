@@ -41,7 +41,7 @@ DEFAULT_TAG = "v8.3.0"
 SIZES = ("n", "s", "m", "l", "x")
 # Export arguments and the file that marks a complete export, per format. Core ML uses the NMS-free head. Core AI keeps
 # the default raw head, which measured about 2x faster in inference on device, and is INT8 like Core ML: half the
-# download of FP16 and the fastest precision on iPhone and Mac, level with W8A16 for classification. Its activations
+# download of FP16 and the fastest precision on iPhone and Mac for every task but classification. Its activations
 # are calibrated on the task dataset.
 FORMATS = {
     "coreml": ({"quantize": 8, "nms": False}, ".mlpackage", "Manifest.json"),

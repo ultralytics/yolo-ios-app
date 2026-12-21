@@ -121,7 +121,7 @@ iOS 应用的模型注册表是 [`RemoteModels.swift`](YOLOiOSApp/YOLOiOSApp/Rem
 Core AI 资源保留包默认的原始头（`nms=None`），由 SDK 现有的 Swift NMS 解码：在 iPhone 17 Pro 上，其推理速度约为
 Core AI 端到端头和 Core ML 资源的两倍（[docs/performance.md](docs/performance.md#-core-ai-backend)）。
 当 `useGpu` 为 true（硬件加速）时，Core AI 会优先使用 Neural Engine，并以 GPU 和 CPU 作为后备；`useGpu` 为 false 时固定在 CPU 上运行，此时 Core ML 资源约快 3 倍。
-Core AI 没有 NMS 算子，因此不存在 Core ML 那样的 NMS 流水线阶段。官方 Core AI 资源为 INT8（`quantize=8`，权重和激活，在各任务的数据集上校准），下载体积与 int8 Core ML 资源相近，除分类任务（与 W8A16 持平）外，是 iPhone 和 Mac 上最快的 Core AI 精度。
+Core AI 没有 NMS 算子，因此不存在 Core ML 那样的 NMS 流水线阶段。官方 Core AI 资源为 INT8（`quantize=8`，权重和激活，在各任务的数据集上校准），下载体积与 int8 Core ML 资源相近，除分类任务（W8A16 持平或快 0.05 ms）外，是 iPhone 和 Mac 上最快的 Core AI 精度。
 SDK 以相同方式加载 FP16（`quantize=16`）和 W8A16（`quantize="w8a16"`）Core AI 模型。
 在启用硬件加速的 iPhone 17 Pro 上，INT8 Core AI 资源在 YOLO26n 全部七个任务上的端到端速度都快于 Core ML 资源，
 YOLO26s 至 x 检测快 1.3 至 1.5 倍（[docs/performance.md](docs/performance.md#ios-273-results)）。两种格式携带相同的 Ultralytics 元数据键

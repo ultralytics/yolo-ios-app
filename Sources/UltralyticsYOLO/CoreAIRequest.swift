@@ -110,7 +110,7 @@ extension BasePredictor {
 
     let bounds = CGRect(x: 0, y: 0, width: width, height: height)
     // The camera delivers BGRA frames already scaled to the model input, so letterboxing or cropping one is a row
-    // copy. Rendering it through Core Image instead costs a GPU round trip of 0.6-1.0 ms for the same pixels.
+    // copy. Rendering it through Core Image instead costs a GPU round trip of 0.6-1.0 ms.
     let frame = image.pixelBuffer.flatMap {
       gain == 1 && gainY == 1 && CVPixelBufferGetPixelFormatType($0) == kCVPixelFormatType_32BGRA
         ? $0 : nil

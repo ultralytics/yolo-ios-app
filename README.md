@@ -126,7 +126,7 @@ existing Swift NMS: on an iPhone 17 Pro it is about twice as fast in inference a
 the Core ML assets ([docs/performance.md](docs/performance.md#-core-ai-backend)). Core AI has no NMS operator, so there
 is no NMS pipeline stage as in Core ML. The official Core AI assets are INT8 (`quantize=8`, weights and activations,
 calibrated on each task's dataset), about the download size of the int8 Core ML assets and the fastest Core AI
-precision on iPhone and Mac for every task but classification, where W8A16 is level. The SDK loads FP16 (`quantize=16`) and W8A16 (`quantize="w8a16"`) Core AI models the same
+precision on iPhone and Mac for every task but classification, where W8A16 is level or 0.05 ms ahead. The SDK loads FP16 (`quantize=16`) and W8A16 (`quantize="w8a16"`) Core AI models the same
 way. On an iPhone 17 Pro with hardware acceleration, the INT8 Core AI assets were faster end to end than Core ML for all
 seven YOLO26n tasks, and 1.3x to 1.5x faster for YOLO26s to x detection
 ([docs/performance.md](docs/performance.md#ios-273-results)).

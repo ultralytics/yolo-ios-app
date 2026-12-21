@@ -147,8 +147,9 @@ Per-stage milliseconds of the Core AI INT8 models (pre / inference / post): dete
   these workarounds, W8A16 and INT8 depth run 2.2–2.8x slower and W8A16 segmentation 1.6x slower, still on iOS 27.3.
 - YOLO26n detect finds the same 5 boxes on `bus.jpg` across formats. Segment finds 5 instances with the raw head against
   4 with the Core ML NMS-free head. Semantic finds 12 classes in every format. INT8 depth reaches 17.3 m where the other
-  formats reach 20.0 m (mean 6.48 m against 6.77 m). Classify returns the same top-1 class, pose the same 4 people, and
-  OBB the same 30 boxes on `boats.jpg`.
+  formats reach 20.0 m (mean 6.48 m against 6.77 m): through `YOLO()` on a Mac, the INT8 depth maps of YOLO26n to x
+  correlate at 0.994 to 0.999 with those of the PyTorch models, with means 3% to 8% lower. Classify returns the same
+  top-1 class, pose the same 4 people, and OBB the same 30 boxes on `boats.jpg`.
 
 Total milliseconds of every official Core AI INT8 asset on the iPhone 17 Pro, each model measured alone:
 

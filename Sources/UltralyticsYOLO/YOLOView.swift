@@ -814,7 +814,7 @@ public final class YOLOView: UIView, VideoCaptureDelegate {
       let text = NSMutableAttributedString(
         string: name + "\t",
         attributes: [
-          .foregroundColor: UIColor.white.withAlphaComponent(0.62), .paragraphStyle: paragraph,
+          .foregroundColor: UIColor.white.withAlphaComponent(0.8), .paragraphStyle: paragraph,
         ])
       text.append(
         NSAttributedString(

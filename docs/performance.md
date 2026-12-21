@@ -63,8 +63,8 @@ Core ML (`.mlpackage`) remains the default. Core AI (`.aimodel`) is an opt-in fo
 section records the measured trade-offs behind that decision. The SDK loads an `.aimodel` through
 `CoreAIRequest.swift`: it letterboxes the frame itself (Core Image render plus Accelerate BGRA → RGB CHW conversion,
 centered exactly like Vision's `.scaleFit`, 114-gray padding) and hands the output tensors to the same task decoders
-the Core ML path uses. `useGpu: true` means hardware acceleration: Core AI places the model across the Neural Engine,
-GPU and CPU. `useGpu: false` pins it to the CPU. Both heads decode by output shape, so nothing in the SDK is tied to
+the Core ML path uses. `useGpu: true` means hardware acceleration: Core AI prefers the Neural Engine, with the GPU
+and CPU still allowed. `useGpu: false` pins it to the CPU. Both heads decode by output shape, so nothing in the SDK is tied to
 one head.
 
 ### iOS 27.3 Results
@@ -129,6 +129,37 @@ Per-stage milliseconds of the Core AI INT8 models (pre / inference / post): dete
 - YOLO26n detect finds the same 5 boxes on `bus.jpg` across formats. Segment finds 5 instances with the raw head against 4
   with the Core ML NMS-free head. Semantic finds 12 classes in Core ML, FP16 and W8A16 and 11 in Core AI INT8.
   Classify returns the same top-1 class, pose the same 4 people, and OBB the same 30 boxes on `boats.jpg`.
+
+### macOS 27.3 Results (Mac Catalyst)
+
+On a Mac, Core AI's default specialization options place the model on the GPU, which is 2–3x slower in inference than
+the Neural Engine. The SDK therefore loads with `SpecializationOptions(preferredComputeUnitKind: .neuralEngine)`, which
+keeps the GPU and CPU allowed. MacBook Pro (M5 Pro), macOS 27.3, Mac Catalyst Release build, `predictOnImage` on
+`bus.jpg` (`boats.jpg` for OBB) predecoded to a BGRA pixel buffer. Each value is the median of 3 interleaved rounds of
+15 calls after 5 warmup calls, as preprocess + inference + postprocess with annotation drawing excluded. Core ML is the
+shipped INT8 asset on `.cpuAndNeuralEngine`; Core AI is the official FP16 asset.
+
+Total milliseconds, with Core AI inference alone in parentheses:
+
+| Model         | Task     | Core ML INT8 | Core AI FP16, default options | Core AI FP16, Neural Engine preferred ✅ |
+| ------------- | -------- | ------------ | ----------------------------- | ---------------------------------------- |
+| YOLO26n       | Detect   | 4.11         | 8.05 (6.31)                   | **3.79** (2.14)                          |
+| YOLO26n-seg   | Segment  | **6.24**     | 11.56 (8.45)                  | 6.49 (2.90)                              |
+| YOLO26n-sem   | Semantic | **5.07**     | 11.16 (8.30)                  | 7.94 (4.46)                              |
+| YOLO26n-depth | Depth    | 6.18         | 8.89 (6.26)                   | **6.06** (3.04)                          |
+| YOLO26n-cls   | Classify | 2.78         | 3.19 (2.33)                   | **1.43** (0.59)                          |
+| YOLO26n-pose  | Pose     | 4.63         | 9.20 (7.39)                   | **3.95** (2.19)                          |
+| YOLO26n-obb   | OBB      | 5.02         | 8.20 (6.42)                   | **3.48** (1.83)                          |
+
+- Preferring the GPU reproduces the default numbers (detect 8.54 total, 6.89 inference), which is how the default
+  placement was identified. CPU only is 21.11 for detect.
+- Semantic stays slower than Core ML on a Mac because its logits argmax costs about 3.9 ms in Swift here, against
+  0.4 ms for the class map inside the Core ML graph.
+- Raw Core ML compute units for YOLO26n detect on the same Mac (`MLModel.prediction`, 640×640 pixel buffer, median of
+  3 rounds of 30): `.cpuOnly` 11.08 ms, `.cpuAndNeuralEngine` 2.33 ms, `.cpuAndGPU` 4.63 ms, `.all` 2.32 ms. The
+  shipped `.cpuAndNeuralEngine` is also the right choice on a Mac.
+- The Neural Engine preference has not been measured on iPhone, where the default options already reach
+  Neural Engine speeds (the iOS 27.3 table above).
 
 ### iOS 27.0 Head and Precision Study
 
@@ -254,7 +285,8 @@ asset's specialization cache entries: on iOS 27.0 a stale entry (the asset was r
 was reinstalled) fails the load in a few milliseconds with `_GenericObjCError.nilError` instead of being rebuilt, and
 after `AIModelCache.default.deleteEntries(for:)` the same asset specializes again (0.4–1.5 s for nano) and loads
 normally. Six of the seven official nano assets hit this after two days of reinstalls and recovered with the retry.
-Hardware acceleration uses the default specialization options.
+Hardware acceleration used the default specialization options in this study; the SDK now prefers the Neural Engine
+([macOS 27.3 Results](#macos-273-results-mac-catalyst)).
 
 ### Prior Evidence
 
@@ -409,6 +441,23 @@ Single-image burst latency across every official Depth size on the same iPhone 1
 
 Vision performs scaling inside the request, so preprocessing is reported as 0 and included in inference. These burst
 numbers are distinct from the sustained 16.5 ms/frame YOLO26n Depth camera result above.
+
+## 🔁 Experiment: Per-Frame Capture Reconfiguration
+
+**Q:** Does the camera pipeline do any per-frame work besides inference? **A:** It did: it reconfigured the capture
+session twice per frame. `VideoCapture` marks a frame as in flight with `predictor?.isUpdating = true` and clears it
+when the result arrives. `Predictor` was not class-bound, so each write went through the `predictor` property and
+re-ran its `didSet`, which resets the model-sized output buffer inside `beginConfiguration`/`commitConfiguration`.
+Making the protocol `AnyObject` mutates the predictor in place.
+
+Mac Catalyst Release app, MacBook Pro (M5 Pro) camera, YOLO26n detect on Core ML at 30 FPS:
+
+| Build     | Capture graph rebuilds | App CPU | On-screen inference |
+| --------- | ---------------------- | ------- | ------------------- |
+| Before    | 60 per second          | ≈37%    | 12.0 ms             |
+| After fix | 0                      | ≈26%    | 11.4 ms             |
+
+The same code runs on iPhone and iPad, where it has not been measured.
 
 ## 🧠 Experiment: Core ML Compute Units (CPU / GPU / ANE)
 

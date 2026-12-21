@@ -152,9 +152,11 @@ extension BasePredictor {
   @available(iOS 27.0, *)
   extension CoreAIRequest {
     /// Loads and specializes an `.aimodel`. `useGpu` keeps its SDK meaning of hardware acceleration: when true Core AI
-    /// places the model across the Neural Engine, GPU and CPU itself, and when false inference is pinned to the CPU.
+    /// prefers the Neural Engine, with the GPU and CPU still allowed, and when false inference is pinned to the CPU.
+    /// The default options leave the choice to Core AI, which picks the GPU on a Mac at 2-3x the inference time.
     static func load(url: URL, useGpu: Bool, functionName: String) throws -> CoreAIRequest {
-      let options: SpecializationOptions = useGpu ? .default : .cpuOnly
+      let options =
+        useGpu ? SpecializationOptions(preferredComputeUnitKind: .neuralEngine) : .cpuOnly
       let function = try blocking {
         do {
           return try await AIModel(contentsOf: url, options: options).loadFunction(

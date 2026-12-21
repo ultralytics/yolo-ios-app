@@ -112,7 +112,8 @@ extension BasePredictor {
     // The camera delivers BGRA frames already scaled to the model input, so letterboxing or cropping one is a row
     // copy. Rendering it through Core Image instead costs a GPU round trip of 0.6-1.0 ms for the same pixels.
     let frame = image.pixelBuffer.flatMap {
-      gain == 1 && gainY == 1 && CVPixelBufferGetPixelFormatType($0) == kCVPixelFormatType_32BGRA ? $0 : nil
+      gain == 1 && gainY == 1 && CVPixelBufferGetPixelFormatType($0) == kCVPixelFormatType_32BGRA
+        ? $0 : nil
     }
     if frame == nil {
       // Core Image is bottom-left origin while `padY` is measured from the top row of the model input.

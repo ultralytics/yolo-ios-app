@@ -155,7 +155,8 @@ extension BasePredictor {
     /// prefers the Neural Engine, with the GPU and CPU still allowed, and when false inference is pinned to the CPU.
     /// The default options leave the choice to Core AI, which picks the GPU on a Mac at 2-3x the inference time.
     static func load(url: URL, useGpu: Bool, functionName: String) throws -> CoreAIRequest {
-      let options = useGpu ? SpecializationOptions(preferredComputeUnitKind: .neuralEngine) : .cpuOnly
+      let options =
+        useGpu ? SpecializationOptions(preferredComputeUnitKind: .neuralEngine) : .cpuOnly
       let function = try blocking {
         do {
           return try await AIModel(contentsOf: url, options: options).loadFunction(

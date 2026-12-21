@@ -120,7 +120,7 @@ Per-stage milliseconds of the Core AI INT8 models (pre / inference / post): dete
   against 0.800 on NYU Depth V2. The exporter quantizes activations asymmetrically and averages their ranges over 64
   calibration batches. The `coreai-opt` default, symmetric activations, ran 5% to 8% faster in inference on an M5 Pro
   but scored 0.5 to 1.3 mAP lower for YOLO26n to x with the same calibration, on the last 500 images of COCO val2017.
-- **Preprocessing** is about 1 ms per 640 still image, most of it the Core Image letterbox render (0.6–0.8 ms), which
+- **Preprocessing** is about 1 ms per 640 still image, most of it the Core Image letterbox render (0.6–0.9 ms), which
   Core ML does inside its inference time. Camera frames skip the render: the capture output delivers BGRA frames already
   scaled to the model input, so the SDK letterboxes one with a row copy instead of the render, with the same outputs on
   the benchmark frames. The copy passes the frame's bytes through, without Core Image's color matching of a tagged
@@ -543,10 +543,11 @@ numbers are distinct from the sustained 16.5 ms/frame YOLO26n Depth camera resul
 ## 🔁 Experiment: Per-Frame Capture Reconfiguration
 
 **Q:** Does the camera pipeline do any per-frame work besides inference? **A:** It did: it reconfigured the capture
-session twice per frame. `VideoCapture` marks a frame as in flight with `predictor?.isUpdating = true` and clears it
-when the result arrives. `Predictor` was not class-bound, so each write went through the `predictor` property and
-re-ran its `didSet`, which resets the model-sized output buffer inside `beginConfiguration`/`commitConfiguration`.
-Making the protocol `AnyObject` mutates the predictor in place.
+session twice per frame. `VideoCapture` marked a frame as in flight with `predictor?.isUpdating = true` and cleared it
+when the result arrived. `Predictor` is not class-bound, so each write went through the `predictor` property and re-ran
+its `didSet`, which resets the model-sized output buffer inside `beginConfiguration`/`commitConfiguration`. The flag is
+now written to a private stored predictor that has no observer, and only assigning `predictor` sizes the capture
+buffers. The public `Predictor` protocol is unchanged.
 
 Mac Catalyst Release app, MacBook Pro (M5 Pro) camera, YOLO26n detect on Core ML at 30 FPS:
 

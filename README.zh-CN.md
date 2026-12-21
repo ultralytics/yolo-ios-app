@@ -120,7 +120,7 @@ iOS 应用的模型注册表是 [`RemoteModels.swift`](YOLOiOSApp/YOLOiOSApp/Rem
 导出脚本要求 `ultralytics>=8.4.142`，Core AI 要求 `>=8.4.155`。Core ML 使用 `nms=False` 为检测、实例分割、姿态和 OBB 选择无 NMS 头。
 Core AI 资源保留包默认的原始头（`nms=None`），由 SDK 现有的 Swift NMS 解码：在 iPhone 17 Pro 上，其推理速度约为
 Core AI 端到端头和 Core ML 资源的两倍（[docs/performance.md](docs/performance.md#-core-ai-backend)）。
-当 `useGpu` 为 true（硬件加速）时，Core AI 会将模型分配到 Neural Engine、GPU 和 CPU 上；`useGpu` 为 false 时固定在 CPU 上运行。
+当 `useGpu` 为 true（硬件加速）时，Core AI 会优先使用 Neural Engine，并以 GPU 和 CPU 作为后备；`useGpu` 为 false 时固定在 CPU 上运行。
 Core AI 没有 NMS 算子，因此不存在 Core ML 那样的 NMS 流水线阶段。官方 Core AI 资源为 FP16，下载体积约为 int8 Core ML 资源的两倍。
 `ultralytics>=8.4.249` 还可导出 INT8（`quantize=8`）和 W8A16（`quantize="w8a16"`）Core AI 模型，SDK 以相同方式加载：
 在启用硬件加速的 iPhone 17 Pro 上，YOLO26n 的这三种 Core AI 精度在全部七个任务上的端到端速度都快于 Core ML 资源
@@ -179,7 +179,7 @@ Snapdragon 和 MediaTek NPU 以及 LiteRT GPU 和 XNNPACK CPU 后端上完整编
 使用 Swift Package Manager 将 `UltralyticsYOLO` package 添加到你的应用：
 
 ```swift
-.package(url: "https://github.com/ultralytics/yolo-ios-app.git", from: "8.9.25")
+.package(url: "https://github.com/ultralytics/yolo-ios-app.git", from: "8.9.26")
 ```
 
 不再支持 CocoaPods：8.9.24 是 CocoaPods trunk 上的最后一个版本，`v8.9.25` 标签是最后一个包含 podspec 的版本。

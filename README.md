@@ -131,7 +131,7 @@ precisions of YOLO26n were faster end to end than Core ML for all seven tasks
 ([docs/performance.md](docs/performance.md#ios-273-results)).
 Both formats carry the same Ultralytics metadata keys (`task`, `names`, `imgsz`, `stride`, `end2end`, ...),
 and the SDK decodes either head by output shape.
-With `useGpu` true (hardware acceleration) Core AI places the model across the Neural Engine, GPU and CPU; `useGpu`
+With `useGpu` true (hardware acceleration) Core AI prefers the Neural Engine, with the GPU and CPU as fallbacks; `useGpu`
 false pins it to the CPU. Semantic, depth, and classification retain their native outputs. LiteRT uses `nms=None`
 for raw one-to-many outputs with Android-side NMS. `nms=True` embeds NMS where supported. The `end2end` metadata
 field describes the exported graph; use `nms` to configure exports.
@@ -187,7 +187,7 @@ Ready to integrate YOLO into your own project? Explore the Swift Package and exa
 Add the `UltralyticsYOLO` package to your app with Swift Package Manager:
 
 ```swift
-.package(url: "https://github.com/ultralytics/yolo-ios-app.git", from: "8.9.25")
+.package(url: "https://github.com/ultralytics/yolo-ios-app.git", from: "8.9.26")
 ```
 
 CocoaPods is not supported: 8.9.24 is the last release on CocoaPods trunk, and the `v8.9.25` tag is the last with a

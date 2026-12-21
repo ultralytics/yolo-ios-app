@@ -56,7 +56,7 @@ Alternatively, declare the dependency in your own `Package.swift`:
 ```swift
 // In your Package.swift dependencies array
 dependencies: [
-    .package(url: "https://github.com/ultralytics/yolo-ios-app.git", from: "8.9.25")
+    .package(url: "https://github.com/ultralytics/yolo-ios-app.git", from: "8.9.26")
 ]
 
 // In your target's dependencies
@@ -322,8 +322,8 @@ with `format="coreai", quantize=16` (macOS 26 or later on Apple silicon, `ultral
 which measured about twice as fast on device ([docs/performance.md](../../docs/performance.md#-core-ai-backend)).
 Semantic, depth, and classification retain their native outputs. For Core ML, use `nms=None` for raw one-to-many
 outputs with Swift-side NMS, or `nms=True` for embedded NMS on supported tasks. Core AI has no NMS operator, so
-`nms=True` does not apply to it. With `useGpu: true` (hardware acceleration) Core AI places the model across the
-Neural Engine, GPU and CPU; `useGpu: false` pins it to the CPU. The predictors decode the actual Vision observations and tensor
+`nms=True` does not apply to it. With `useGpu: true` (hardware acceleration) Core AI prefers the Neural Engine, with
+the GPU and CPU as fallbacks; `useGpu: false` pins it to the CPU. The predictors decode the actual Vision observations and tensor
 layouts of either backend by shape, so existing YOLO11 and YOLO26 assets and both heads remain supported.
 
 ## 🤝 Contributing

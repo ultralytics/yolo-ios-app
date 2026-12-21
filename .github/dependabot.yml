@@ -10,16 +10,10 @@ updates:
     schedule:
       interval: weekly
       time: "04:00"
+    groups:
+      swift:
+        patterns: ["*"]
     open-pull-requests-limit: 3
     labels:
       - dependencies
       - automerge # merged by ultralytics/actions github-report once CI passes
-
-  - package-ecosystem: github-actions
-    directory: "/.github/workflows"
-    schedule:
-      interval: weekly
-      time: "04:00"
-    open-pull-requests-limit: 3
-    labels:
-      - dependencies

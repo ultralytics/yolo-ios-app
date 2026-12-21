@@ -55,7 +55,7 @@
 
 ### [**Swift Package（YOLO 库）**](https://github.com/ultralytics/yolo-ios-app/tree/main/Sources/UltralyticsYOLO)
 
-这是一个面向 iOS 和 iPadOS 的轻量级 [Swift](https://developer.apple.com/swift/) package，负责 YOLO26 等 YOLO 模型在应用中的加载、推理与后处理，只需几行 [SwiftUI](https://developer.apple.com/xcode/swiftui/) 代码：
+这是一个面向 iOS、iPadOS 和 Mac（通过 [Mac Catalyst](https://developer.apple.com/mac-catalyst/)）的轻量级 [Swift](https://developer.apple.com/swift/) package，负责 YOLO26 等 YOLO 模型在应用中的加载、推理与后处理，只需几行 [SwiftUI](https://developer.apple.com/xcode/swiftui/) 代码：
 
 ```swift
 // 对 UIImage 执行推理

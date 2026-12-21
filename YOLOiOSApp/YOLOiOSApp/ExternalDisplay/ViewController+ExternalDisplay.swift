@@ -25,7 +25,7 @@ extension ViewController {
   func setupExternalDisplayNotifications() {
     // iOS 27 offers an external display scene only to apps that register it as a scene accessory; earlier systems
     // connect the Info.plist external display role on their own. The API ships with the iOS 27 SDK (Swift 6.4).
-    #if compiler(>=6.4)
+    #if compiler(>=6.4) && !targetEnvironment(macCatalyst)
       if #available(iOS 27.0, *) {
         _ = registerSceneAccessory(
           .externalNonInteractive(

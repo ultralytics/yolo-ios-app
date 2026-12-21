@@ -98,6 +98,16 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             build
 
+      - name: Build app for Mac
+        run: |
+          xcodebuild \
+            -project YOLOiOSApp/YOLOiOSApp.xcodeproj \
+            -scheme YOLOiOSApp \
+            -destination "platform=macOS,variant=Mac Catalyst" \
+            -derivedDataPath Build/ \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
   periphery:
     runs-on: macos-latest
     timeout-minutes: 20

@@ -33,6 +33,8 @@ xcodebuild -scheme UltralyticsYOLO -sdk iphonesimulator -derivedDataPath Build/ 
   IPHONEOS_DEPLOYMENT_TARGET=16.0 build test # -only-testing:YOLOTests/PlotTests for one class
 ```
 
+The Mac app is the same target built for Mac Catalyst: `xcodebuild -project YOLOiOSApp/YOLOiOSApp.xcodeproj -scheme YOLOiOSApp -destination "platform=macOS,variant=Mac Catalyst" build`.
+
 `swift test` cannot build this UIKit package. CI (`ci.yml`) runs simulator tests and a `generic/platform=iOS` app build on Xcode 27, and strict Periphery on SDK sources (unused internal code fails) on `macos-latest` (Xcode 26), so iOS 27 SDK APIs also need `#if compiler(>=6.4)`. Keep `swift-tools-version: 5.10` and iOS 13 compatibility in the SDK. Camera and Core AI changes need a physical device; tests never hit the network.
 
 ## Where to look
@@ -55,4 +57,5 @@ xcodebuild -scheme UltralyticsYOLO -sdk iphonesimulator -derivedDataPath Build/ 
 - `useGpu` is a misnomer kept for Flutter parity: for Core ML, `true` is `.cpuAndNeuralEngine` on iOS 16+ (GPU excluded on purpose; don't switch to `.all`) and `.all` on iOS 13–15; for Core AI, `true` uses default specialization (Neural Engine, GPU, CPU); `false` is CPU only for both.
 - YOLO26 NMS-free models ignore `iouThreshold` (`requiresNMS` false), so IoU bugs reproduce only with YOLO11, `nms=None`, or Core AI assets. `confidenceThreshold` reaches Vision NMS only through `ThresholdProvider`; raw-tensor decoders filter in Swift.
 - Two on-device caches, SDK `YOLOModelCache` and app `ModelCacheManager`: replacing release assets in place needs both `standardizedAssetRevision` and `assetRevision` bumped, or devices keep stale models.
+- Mac Catalyst: cameras report `.front` or no position, never `.back`, and deliver landscape buffers whatever `videoOrientation` says (it stays `.portrait`). There is one layout for iPad and Mac, chosen by size class, not by platform. The package tests have no host app, so `YOLOView` tests fail on a Mac destination; CI only builds the Mac app.
 - iOS 27 hides an external display unless `registerSceneAccessory(.externalNonInteractive(...))` runs (`ViewController+ExternalDisplay.swift`); the Info.plist role covers iOS 16–26.

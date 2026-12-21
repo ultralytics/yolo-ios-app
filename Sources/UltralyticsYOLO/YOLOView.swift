@@ -650,6 +650,12 @@ public final class YOLOView: UIView, VideoCaptureDelegate {
     configureSlider(sliderIoU, min: 0, max: 1, value: Float(defaultIouThreshold))
     self.addSubview(sliderIoU)
     renderThresholdLabels()
+    // The threshold labels sit directly on the camera feed, so a soft shadow keeps them legible over bright scenes.
+    for label in [labelSliderConf, labelSliderIoU] {
+      label.layer.shadowOpacity = 1
+      label.layer.shadowRadius = 4
+      label.layer.shadowOffset = .zero
+    }
 
     labelZoom.text = "1.00x"
     labelZoom.textColor = .white
@@ -773,11 +779,17 @@ public final class YOLOView: UIView, VideoCaptureDelegate {
   ) {
     layoutToolbarButtons(width: width, height: height)
     labelZoom.frame = CGRect(x: width / 2 - 50, y: toolbar.frame.minY - 26, width: 100, height: 18)
-    layoutLensControl(width: width, height: height)
+    layoutLensControl(width: width)
 
+    // A floating toolbar leaves the bottom corners free on iPad and Mac, so the sliders sit beside it there.
+    let sideMargin: CGFloat = 32
+    let sideWidth = toolbar.frame.minX - sideMargin - 24
+    let besideToolbar = sideWidth >= 200
+    let sliderX = besideToolbar ? sideMargin : sliderX
+    let sliderWidth = besideToolbar ? min(sideWidth, 300) : sliderWidth
     let labelHeight = ceil(labelSliderConf.font.lineHeight)
     let sliderHeight: CGFloat = 30
-    let iouY = labelZoom.frame.minY - 12 - sliderHeight
+    let iouY = (besideToolbar ? toolbar.frame.maxY : labelZoom.frame.minY - 12) - sliderHeight
     let confY = iouY - labelHeight - 2 - 10 - sliderHeight
     labelSliderConf.frame = CGRect(
       x: sliderX, y: confY - labelHeight - 2, width: sliderWidth, height: labelHeight)
@@ -813,35 +825,44 @@ public final class YOLOView: UIView, VideoCaptureDelegate {
     }
   }
 
-  /// Gives every toolbar button an equal slot; play and pause share one because only one of them is visible.
+  /// Gives every toolbar button an equal slot; play and pause share one because only one of them is visible. The bar
+  /// spans a phone's width, and floats as a centered capsule in the roomier windows of iPad and Mac.
   private func layoutToolbarButtons(width: CGFloat, height: CGFloat) {
     let toolBarHeight: CGFloat = 66
     let buttonHeight: CGFloat = toolBarHeight * 0.75
-
-    toolbar.frame = CGRect(x: 0, y: height - toolBarHeight, width: width, height: toolBarHeight)
     let buttons =
       toolbar.subviews.compactMap { $0 as? UIButton }.filter {
         $0 !== playButton && $0 !== infoButton
       } + [infoButton]
-    let slot = width / CGFloat(buttons.count)
+    let floats =
+      traitCollection.horizontalSizeClass == .regular
+      && traitCollection.verticalSizeClass == .regular
+    let inset: CGFloat = floats ? 8 : 0
+    let slot = floats ? 68 : width / CGFloat(buttons.count)
+    let barWidth = slot * CGFloat(buttons.count) + inset * 2
+    let barHeight = floats ? buttonHeight + inset : toolBarHeight
+
+    toolbar.frame = CGRect(
+      x: (width - barWidth) / 2, y: height - barHeight - inset * 3, width: barWidth,
+      height: barHeight)
+    toolbar.layer.cornerRadius = floats ? barHeight / 2 : 0
     for (index, button) in buttons.enumerated() {
       button.frame = CGRect(
-        x: slot * (CGFloat(index) + 0.5) - buttonHeight / 2, y: 0, width: buttonHeight,
-        height: buttonHeight)
+        x: inset + slot * (CGFloat(index) + 0.5) - buttonHeight / 2, y: inset / 2,
+        width: buttonHeight, height: buttonHeight)
     }
     playButton.frame = pauseButton.frame
   }
 
-  private func layoutLensControl(width: CGFloat, height: CGFloat) {
+  private func layoutLensControl(width: CGFloat) {
     guard !lensControl.isHidden else { return }
-    let toolBarHeight: CGFloat = 66
     let controlHeight: CGFloat = 34
     let captionHeight: CGFloat = 14
     let zoomHeight: CGFloat = 18
     let controlWidth = min(CGFloat(lensDevices.count) * 60, width - 40)
     lensControl.frame = CGRect(
       x: (width - controlWidth) / 2,
-      y: height - toolBarHeight - controlHeight - 14,
+      y: toolbar.frame.minY - controlHeight - 14,
       width: controlWidth,
       height: controlHeight
     )
@@ -1051,6 +1072,7 @@ public final class YOLOView: UIView, VideoCaptureDelegate {
     let newCameraDevice =
       nextCameraPosition == .back
       ? captureDevices(position: .back).first { $0.deviceType == .builtInWideAngleCamera }
+        ?? nextCaptureDevice(after: videoCapture.captureDevice)
       : bestCaptureDevice(position: nextCameraPosition)
     guard let newCameraDevice else { return }
     switchToCamera(newCameraDevice)

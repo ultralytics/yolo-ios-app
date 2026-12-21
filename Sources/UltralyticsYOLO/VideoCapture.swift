@@ -91,7 +91,23 @@ func bestCaptureDevice(position: AVCaptureDevice.Position) -> AVCaptureDevice? {
     }
   }
 
-  return nil
+  // A Mac's cameras face the user and external cameras report no position, so no rear camera matches there.
+  return AVCaptureDevice.default(for: .video)
+}
+
+/// The connected camera after `device`, for a Mac, which has no rear camera to switch to.
+func nextCaptureDevice(after device: AVCaptureDevice?) -> AVCaptureDevice? {
+  var deviceTypes: [AVCaptureDevice.DeviceType] = [.builtInWideAngleCamera]
+  if #available(iOS 17.0, *) {
+    deviceTypes.append(.external)
+  }
+  let devices = AVCaptureDevice.DiscoverySession(
+    deviceTypes: deviceTypes, mediaType: .video, position: .unspecified
+  ).devices
+  guard let index = devices.firstIndex(where: { $0.uniqueID == device?.uniqueID }) else {
+    return devices.first
+  }
+  return devices[(index + 1) % devices.count]
 }
 
 func zoomFactor(for lensDevice: AVCaptureDevice, on virtualDevice: AVCaptureDevice) -> CGFloat? {
@@ -279,7 +295,7 @@ public final class VideoCapture: NSObject, @unchecked Sendable {
     let previewLayer = AVCaptureVideoPreviewLayer(session: captureSession)
     previewLayer.videoGravity = AVLayerVideoGravity.resizeAspectFill
     previewLayer.connection?.videoOrientation = videoOrientation
-    configureVideoMirroring(previewLayer.connection, isMirrored: position == .front)
+    configureVideoMirroring(previewLayer.connection, isMirrored: device.position == .front)
     self.previewLayer = previewLayer
 
     let settings: [String: Any] = [
@@ -306,7 +322,7 @@ public final class VideoCapture: NSObject, @unchecked Sendable {
     // AVCaptureVideoDataOutput physically rotates buffers for this connection.
     let connection = videoOutput.connection(with: AVMediaType.video)
     connection?.videoOrientation = videoOrientation
-    configureVideoMirroring(connection, isMirrored: position == .front)
+    configureVideoMirroring(connection, isMirrored: device.position == .front)
 
     guard configureCameraDevice(device) else {
       return false
@@ -555,8 +571,11 @@ public final class VideoCapture: NSObject, @unchecked Sendable {
   @available(iOS 16.0, *)
   private func setOutputBufferSize(long: Int, short: Int) {
     guard let connection = videoOutput.connection(with: .video) else { return }
+    // A Mac camera delivers landscape buffers whatever the connection's orientation, which stays `.portrait`.
     let isPortrait =
-      connection.videoOrientation == .portrait || connection.videoOrientation == .portraitUpsideDown
+      !ProcessInfo.processInfo.isMacCatalystApp
+      && (connection.videoOrientation == .portrait
+        || connection.videoOrientation == .portraitUpsideDown)
     captureSession.beginConfiguration()
     videoOutput.videoSettings = [
       kCVPixelBufferPixelFormatTypeKey as String: NSNumber(value: kCVPixelFormatType_32BGRA),

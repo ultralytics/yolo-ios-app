@@ -55,7 +55,7 @@ The primary iOS application allows easy real-time YOLO inference using your devi
 
 ### [**Swift Package (YOLO Library)**](https://github.com/ultralytics/yolo-ios-app/tree/main/Sources/UltralyticsYOLO)
 
-A lightweight [Swift](https://developer.apple.com/swift/) package designed for iOS and iPadOS. It handles model loading, inference, and postprocessing for YOLO models like YOLO26 in your own applications, with a few lines of [SwiftUI](https://developer.apple.com/xcode/swiftui/):
+A lightweight [Swift](https://developer.apple.com/swift/) package designed for iOS, iPadOS and Mac (through [Mac Catalyst](https://developer.apple.com/mac-catalyst/)). It handles model loading, inference, and postprocessing for YOLO models like YOLO26 in your own applications, with a few lines of [SwiftUI](https://developer.apple.com/xcode/swiftui/):
 
 ```swift
 // Perform inference on a UIImage

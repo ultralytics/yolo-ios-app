@@ -745,7 +745,8 @@ class ViewController: UIViewController, YOLOViewDelegate {
     alignWithThresholdSliders()
   }
 
-  /// Keeps the logo beside the sliders, near the content so screenshots keep it, and the version on the zoom row.
+  /// Keeps the logo beside the sliders, near the content so screenshots keep it, and the version on the zoom row, or
+  /// above the sliders where they sit beside the toolbar and reach into that row.
   private func alignWithThresholdSliders() {
     guard logoImage != nil, yoloView != nil else { return }
     // YOLOView lays out after this controller's pass; read its frames for the new bounds, not the previous ones.
@@ -754,9 +755,12 @@ class ViewController: UIViewController, YOLOViewDelegate {
     guard sliderMidY.isFinite, sliderMidY > 0 else { return }
 
     logoImage.center = CGPoint(x: logoImage.center.x, y: sliderMidY + 6)
+    let besideToolbar = yoloView.sliderConf.frame.maxY > yoloView.labelZoom.frame.minY
     labelVersion.frame.origin = CGPoint(
       x: yoloView.sliderConf.frame.minX,
-      y: yoloView.labelZoom.frame.midY - labelVersion.frame.height / 2)
+      y: besideToolbar
+        ? yoloView.labelSliderConf.frame.minY - labelVersion.frame.height - 6
+        : yoloView.labelZoom.frame.midY - labelVersion.frame.height / 2)
   }
 
   @objc func shareButtonTapped() {

@@ -309,7 +309,9 @@ public final class YOLOView: UIView, VideoCaptureDelegate {
         }
         self.videoCapture.start()
 
-        if let pending = self.pendingCameraPosition, pending != .back {
+        if let pending = self.pendingCameraPosition, pending != .back,
+          pending != self.videoCapture.captureDevice?.position  // a Mac's first camera already faces the front
+        {
           self.pendingCameraPosition = nil
           self.switchCameraTapped()
         }

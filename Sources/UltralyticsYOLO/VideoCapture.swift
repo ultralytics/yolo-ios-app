@@ -191,9 +191,13 @@ extension AVCaptureVideoOrientation {
 }
 
 public final class VideoCapture: NSObject, @unchecked Sendable {
+  /// Assigning a predictor sizes the capture buffers for its model. Frames flip `isUpdating` on `activePredictor`
+  /// instead: through this setter each frame would reconfigure the capture session.
   public var predictor: Predictor? {
-    didSet {
-      guard let predictor = predictor as? BasePredictor else { return }
+    get { activePredictor }
+    set {
+      activePredictor = newValue
+      guard let predictor = newValue as? BasePredictor else { return }
       let modelInputSize = predictor.modelInputSize
       let fills = predictor.imageCropAndScaleOption != .scaleFit  // center crop or stretch
       cameraQueue.async { [weak self] in
@@ -203,6 +207,7 @@ public final class VideoCapture: NSObject, @unchecked Sendable {
       }
     }
   }
+  private var activePredictor: Predictor?
   public var previewLayer: AVCaptureVideoPreviewLayer?
   public weak var delegate: VideoCaptureDelegate?
   var captureDevice: AVCaptureDevice?
@@ -591,7 +596,7 @@ public final class VideoCapture: NSObject, @unchecked Sendable {
       let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer)
     else { return }
     currentBuffer = pixelBuffer
-    self.predictor?.isUpdating = true
+    activePredictor?.isUpdating = true
     predictor.predict(sampleBuffer: sampleBuffer, onResultsListener: self, onInferenceTime: self)
     currentBuffer = nil
   }
@@ -698,7 +703,7 @@ extension VideoCapture: ResultsListener, InferenceTimeListener {
     DispatchQueue.main.async { [weak self] in
       guard let self else { return }
       self.delegate?.onPredict(result: result)
-      self.predictor?.isUpdating = false
+      self.activePredictor?.isUpdating = false
       self.cameraQueue.async { self.processPendingPhoto() }
     }
   }

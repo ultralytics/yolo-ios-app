@@ -119,16 +119,17 @@ Per-stage milliseconds of the Core AI INT8 models (pre / inference / post): dete
   50-95 in INT8 against 40.9 in FP16, segmentation masks 34.0 against 34.4, pose 56.1 against 56.8, and depth δ1 0.795
   against 0.800 on NYU Depth V2. The exporter quantizes activations asymmetrically and averages their ranges over 64
   calibration batches. The `coreai-opt` default, symmetric activations, ran 5% to 8% faster in inference on an M5 Pro
-  but scored 0.6 to 1.2 mAP lower for YOLO26n to x on the last 500 images of COCO val2017.
+  but scored 0.5 to 1.3 mAP lower for YOLO26n to x with the same calibration, on the last 500 images of COCO val2017.
 - **Preprocessing** is about 1 ms per 640 still image, most of it the Core Image letterbox render (0.6–0.8 ms), which
   Core ML does inside its inference time. Camera frames skip the render: the capture output delivers BGRA frames already
   scaled to the model input, so the SDK letterboxes one with a row copy instead of the render, with the same outputs on
   the benchmark frames. The copy passes the frame's bytes through, without Core Image's color matching of a tagged
-  buffer. A 480×640 BGRA frame of `bus.jpg` takes 0.15–0.21 ms of preprocessing, for totals of 1.70 ms for detect, 2.61
-  ms for segment, 3.25 ms for semantic, 1.56 ms for pose and 11.06 ms for YOLO26x detect. Depth frames, which are
-  stretched, and still images of another size still render through Core Image. The BGRA → RGB CHW conversion is one
-  `vImageConvert_ARGB8888toPlanarF` pass into planes reused across frames: allocating them per frame cost up to 0.4 ms
-  in page faults. Tracked in [#321](https://github.com/ultralytics/yolo-ios-app/issues/321).
+  buffer or its compositing of transparent pixels over the padding gray. A 480×640 BGRA frame of `bus.jpg` takes
+  0.15–0.21 ms of preprocessing, for totals of 1.70 ms for detect, 2.61 ms for segment, 3.25 ms for semantic, 1.56 ms
+  for pose and 11.06 ms for YOLO26x detect. Depth frames, which are stretched, and still images of another size still
+  render through Core Image. The BGRA → RGB CHW conversion is one `vImageConvert_ARGB8888toPlanarF` pass into planes
+  reused across frames: allocating them per frame cost up to 0.4 ms in page faults. Tracked in
+  [#321](https://github.com/ultralytics/yolo-ios-app/issues/321).
 - **Swift postprocessing** uses `vDSP_vmax` to prefilter anchors by their class maximum for detect and segment. Semantic
   argmax updates 8 pixels per step with SIMD, in row bands that run on all cores: 0.88 ms of postprocessing for 19
   classes at 640, and 4.27 ms in total against 4.78 ms on one thread. Pose decodes anchors in one pass. OBB uses the
@@ -213,7 +214,7 @@ Per-stage milliseconds of the Core AI INT8 models (pre / inference / post): dete
   `.cpuAndNeuralEngine` is also the right choice on a Mac.
 
 **Neural Engine preference.** On a Mac, Core AI's default specialization options place the model on the GPU, which is
-2–3x slower in inference than the Neural Engine. The SDK therefore loads with
+2–4x slower in inference than the Neural Engine. The SDK therefore loads with
 `SpecializationOptions(preferredComputeUnitKind: .neuralEngine)`, which keeps the GPU and CPU allowed. Measured with the
 FP16 assets before the INT8 switch and the preprocessing and argmax changes above, total milliseconds with Core AI
 inference alone in parentheses:

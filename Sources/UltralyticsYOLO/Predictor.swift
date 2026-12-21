@@ -39,9 +39,8 @@ public protocol InferenceTimeListener: AnyObject {
 ///
 /// Defines the contract every YOLO prediction implementation must fulfill: methods for processing camera frames and
 /// static images, plus prediction state. Specialized implementations exist for each task (detection, segmentation,
-/// semantic, classification, pose, OBB). Class-bound, so that `VideoCapture` flipping `isUpdating` on every frame
-/// mutates the predictor in place and does not reassign it, which would reconfigure the capture session each time.
-public protocol Predictor: AnyObject {
+/// semantic, classification, pose, OBB).
+public protocol Predictor {
   /// Processes a camera frame buffer and delivers results via callback.
   ///
   /// - Parameters:

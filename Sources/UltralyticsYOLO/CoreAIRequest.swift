@@ -110,7 +110,7 @@ extension BasePredictor {
 
     let bounds = CGRect(x: 0, y: 0, width: width, height: height)
     // The camera delivers BGRA frames already scaled to the model input, so letterboxing or cropping one is a row
-    // copy. Rendering it through Core Image instead costs a GPU round trip of 0.6-1.0 ms.
+    // copy that skips Core Image's GPU round trip. Camera frames are opaque, so the copy ignores alpha.
     let frame = image.pixelBuffer.flatMap {
       gain == 1 && gainY == 1 && CVPixelBufferGetPixelFormatType($0) == kCVPixelFormatType_32BGRA
         ? $0 : nil
@@ -180,7 +180,7 @@ extension BasePredictor {
   extension CoreAIRequest {
     /// Loads and specializes an `.aimodel`. `useGpu` keeps its SDK meaning of hardware acceleration: when true Core AI
     /// prefers the Neural Engine, with the GPU and CPU still allowed, and when false inference is pinned to the CPU.
-    /// The default options leave the choice to Core AI, which picks the GPU on a Mac at 2-3x the inference time.
+    /// The default options leave the choice to Core AI, which picks the GPU on a Mac at 2-4x the inference time.
     static func load(url: URL, useGpu: Bool, functionName: String) throws -> CoreAIRequest {
       let options =
         useGpu ? SpecializationOptions(preferredComputeUnitKind: .neuralEngine) : .cpuOnly

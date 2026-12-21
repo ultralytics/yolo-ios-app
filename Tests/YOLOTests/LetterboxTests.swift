@@ -58,11 +58,6 @@ final class LetterboxTests: XCTestCase {
   /// RGB CHW in 0-1, image rows top-down, and Ultralytics' 114-gray padding on the short axis. A frame that needs
   /// scaling renders through Core Image; a BGRA pixel buffer already at the model scale is copied row by row.
   func testCoreAIInputLetterboxesToRGBPlanes() throws {
-    var input: [Float] = []
-    let request = try CoreAIRequest(width: 640, height: 640) {
-      input = Array($0)
-      return []
-    }
     // Core Image is bottom-left origin: red fills the top half of the frame, blue the bottom half.
     let red = CIImage(color: CIColor(red: 1, green: 0, blue: 0))
       .cropped(to: CGRect(x: 0, y: 320, width: 1280, height: 320))
@@ -74,14 +69,11 @@ final class LetterboxTests: XCTestCase {
     CVPixelBufferCreate(nil, 640, 320, kCVPixelFormatType_32BGRA, nil, &buffer)
     let frame = try XCTUnwrap(buffer)
     CVPixelBufferLockBaseAddress(frame, [])
+    let half = CVPixelBufferGetBytesPerRow(frame) * 160
+    var (redPixel, bluePixel): (UInt32, UInt32) = (0xFFFF_0000, 0xFF00_00FF)
     let base = try XCTUnwrap(CVPixelBufferGetBaseAddress(frame))
-    for y in 0..<320 {
-      let row = base.advanced(by: y * CVPixelBufferGetBytesPerRow(frame))
-      for x in 0..<640 {
-        row.storeBytes(
-          of: y < 160 ? 0xFFFF_0000 : 0xFF00_00FF, toByteOffset: x * 4, as: UInt32.self)
-      }
-    }
+    memset_pattern4(base, &redPixel, half)
+    memset_pattern4(base + half, &bluePixel, half)
     CVPixelBufferUnlockBaseAddress(frame, [])
 
     // Both are 2:1 frames → 640×320 active region with 160-pixel top/bottom bars.
@@ -89,6 +81,12 @@ final class LetterboxTests: XCTestCase {
       (predictor(1280, 640), red.composited(over: blue)),
       (predictor(640, 320), CIImage(cvPixelBuffer: frame)),
     ] {
+      // A new request per case: its buffer starts at zero, so neither case can pass on what the other left in it.
+      var input: [Float] = []
+      let request = try CoreAIRequest(width: 640, height: 640) {
+        input = Array($0)
+        return []
+      }
       _ = try p.coreAIOutputs(from: image, for: request)
 
       func rgb(x: Int, y: Int) -> [Float] { (0..<3).map { input[$0 * 640 * 640 + y * 640 + x] } }

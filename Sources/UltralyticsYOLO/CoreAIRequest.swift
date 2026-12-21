@@ -109,32 +109,12 @@ extension BasePredictor {
     }
 
     let bounds = CGRect(x: 0, y: 0, width: width, height: height)
-    CVPixelBufferLockBaseAddress(request.pixelBuffer, [])
-    defer { CVPixelBufferUnlockBaseAddress(request.pixelBuffer, []) }
-    let rowBytes = CVPixelBufferGetBytesPerRow(request.pixelBuffer)
-    let base = CVPixelBufferGetBaseAddress(request.pixelBuffer)!
-    if gain == 1, gainY == 1, let source = image.pixelBuffer,
-      CVPixelBufferGetPixelFormatType(source) == kCVPixelFormatType_32BGRA
-    {
-      // The camera delivers BGRA frames already scaled to the model input, so letterboxing or cropping one is a row
-      // copy. Rendering it through Core Image instead costs a GPU round trip of 0.6-1.0 ms for the same pixels.
-      let placed = extent.offsetBy(dx: padX - extent.minX, dy: padY - extent.minY)
-      let target = placed.intersection(bounds).integral
-      if target != bounds { memset(base, 114, rowBytes * height) }  // Ultralytics LetterBox padding
-      CVPixelBufferLockBaseAddress(source, .readOnly)
-      defer { CVPixelBufferUnlockBaseAddress(source, .readOnly) }
-      let sourceRowBytes = CVPixelBufferGetBytesPerRow(source)
-      var src = vImage_Buffer(
-        data: CVPixelBufferGetBaseAddress(source)!
-          + Int(target.minY - placed.minY) * sourceRowBytes + Int(target.minX - placed.minX) * 4,
-        height: vImagePixelCount(target.height), width: vImagePixelCount(target.width),
-        rowBytes: sourceRowBytes)
-      var dst = vImage_Buffer(
-        data: base + Int(target.minY) * rowBytes + Int(target.minX) * 4,
-        height: vImagePixelCount(target.height), width: vImagePixelCount(target.width),
-        rowBytes: rowBytes)
-      vImageCopyBuffer(&src, &dst, 4, vImage_Flags(kvImageNoFlags))
-    } else {
+    // The camera delivers BGRA frames already scaled to the model input, so letterboxing or cropping one is a row
+    // copy. Rendering it through Core Image instead costs a GPU round trip of 0.6-1.0 ms for the same pixels.
+    let frame = image.pixelBuffer.flatMap {
+      gain == 1 && gainY == 1 && CVPixelBufferGetPixelFormatType($0) == kCVPixelFormatType_32BGRA ? $0 : nil
+    }
+    if frame == nil {
       // Core Image is bottom-left origin while `padY` is measured from the top row of the model input.
       let scaled = image.transformed(
         by: CGAffineTransform(translationX: -extent.minX, y: -extent.minY)
@@ -147,6 +127,29 @@ extension BasePredictor {
       Self.ciContext.render(
         scaled.composited(over: CIImage(color: gray)), to: request.pixelBuffer, bounds: bounds,
         colorSpace: CGColorSpaceCreateDeviceRGB())
+    }
+
+    CVPixelBufferLockBaseAddress(request.pixelBuffer, [])
+    defer { CVPixelBufferUnlockBaseAddress(request.pixelBuffer, []) }
+    let rowBytes = CVPixelBufferGetBytesPerRow(request.pixelBuffer)
+    let base = CVPixelBufferGetBaseAddress(request.pixelBuffer)!
+    if let frame {
+      let placed = extent.offsetBy(dx: padX - extent.minX, dy: padY - extent.minY)
+      let target = placed.intersection(bounds).integral
+      if target != bounds { memset(base, 114, rowBytes * height) }  // Ultralytics LetterBox padding
+      CVPixelBufferLockBaseAddress(frame, .readOnly)
+      defer { CVPixelBufferUnlockBaseAddress(frame, .readOnly) }
+      let frameRowBytes = CVPixelBufferGetBytesPerRow(frame)
+      var src = vImage_Buffer(
+        data: CVPixelBufferGetBaseAddress(frame)!
+          + Int(target.minY - placed.minY) * frameRowBytes + Int(target.minX - placed.minX) * 4,
+        height: vImagePixelCount(target.height), width: vImagePixelCount(target.width),
+        rowBytes: frameRowBytes)
+      var dst = vImage_Buffer(
+        data: base + Int(target.minY) * rowBytes + Int(target.minX) * 4,
+        height: vImagePixelCount(target.height), width: vImagePixelCount(target.width),
+        rowBytes: rowBytes)
+      vImageCopyBuffer(&src, &dst, 4, vImage_Flags(kvImageNoFlags))
     }
 
     var source = vImage_Buffer(

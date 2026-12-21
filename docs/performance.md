@@ -122,8 +122,9 @@ Per-stage milliseconds of the Core AI INT8 models (pre / inference / post): dete
   but scored 0.6 to 1.2 mAP lower for YOLO26n to x on the last 500 images of COCO val2017.
 - **Preprocessing** is about 1 ms per 640 still image, most of it the Core Image letterbox render (0.6–0.8 ms), which
   Core ML does inside its inference time. Camera frames skip the render: the capture output delivers BGRA frames already
-  scaled to the model input, so the SDK letterboxes one with a row copy instead of the 0.6–0.9 ms render, with the same
-  outputs. A 480×640 BGRA frame of `bus.jpg` takes 0.15–0.21 ms of preprocessing, for totals of 1.70 ms for detect, 2.61
+  scaled to the model input, so the SDK letterboxes one with a row copy instead of the render, with the same outputs on
+  the benchmark frames. The copy passes the frame's bytes through, without Core Image's color matching of a tagged
+  buffer. A 480×640 BGRA frame of `bus.jpg` takes 0.15–0.21 ms of preprocessing, for totals of 1.70 ms for detect, 2.61
   ms for segment, 3.25 ms for semantic, 1.56 ms for pose and 11.06 ms for YOLO26x detect. Depth frames, which are
   stretched, and still images of another size still render through Core Image. The BGRA → RGB CHW conversion is one
   `vImageConvert_ARGB8888toPlanarF` pass into planes reused across frames: allocating them per frame cost up to 0.4 ms

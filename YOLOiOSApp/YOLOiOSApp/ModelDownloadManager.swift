@@ -113,7 +113,7 @@ struct MobileModelImport: Decodable {
 
 class ModelCacheManager {
   static let shared = ModelCacheManager()
-  /// Bumped when release assets are replaced in place, so devices drop the stale copies. The Core AI assets have
+  /// Bumped when release assets are replaced in place, so devices download them again. The Core AI assets have
   /// their own revision: they moved from FP16 to INT8 without the Core ML assets changing.
   private static let assetRevision = "mobile-standard-v1"
   private static let coreAIAssetRevision = "mobile-standard-v2"
@@ -121,9 +121,8 @@ class ModelCacheManager {
   private init() {}
 
   /// Core ML and Core AI downloads of one model are cached side by side under their own extensions.
-  func modelURL(for key: String) -> URL {
-    let isCoreAI = remoteModelExtension == "aimodel"
-    return documentsDirectory.appendingPathComponent(
+  func modelURL(for key: String, isCoreAI: Bool = remoteModelExtension == "aimodel") -> URL {
+    documentsDirectory.appendingPathComponent(
       "\(key)-\(isCoreAI ? Self.coreAIAssetRevision : Self.assetRevision)"
     ).appendingPathExtension(isCoreAI ? "aimodel" : "mlmodelc")
   }
@@ -153,10 +152,9 @@ class ModelCacheManager {
     from fileName: String, remoteURL: URL, key: String,
     completion: @escaping (Bool, String) -> Void
   ) {
-    let legacyModelURL = documentsDirectory.appendingPathComponent(key)
-      .appendingPathExtension("mlmodelc")
-    if FileManager.default.fileExists(atPath: legacyModelURL.path) {
-      try? FileManager.default.removeItem(at: legacyModelURL)
+    // Downloads from before the asset revisions, and the FP16 Core AI assets that INT8 replaced
+    for stale in ["\(key).mlmodelc", "\(key)-mobile-standard-v1.aimodel"] {
+      try? FileManager.default.removeItem(at: documentsDirectory.appendingPathComponent(stale))
     }
 
     if isModelDownloaded(key: key) {
@@ -332,8 +330,7 @@ extension ModelDownloadManager: URLSessionDownloadDelegate {
         // The destination follows the installed artifact, not the live setting, which can change during an install.
         let destination =
           modelImport?.entry.installedURL
-          ?? ModelCacheManager.shared.modelURL(for: key).deletingPathExtension()
-          .appendingPathExtension(installURL.pathExtension)
+          ?? ModelCacheManager.shared.modelURL(for: key, isCoreAI: isCoreAI)
         if FileManager.default.fileExists(atPath: destination.path) {
           try FileManager.default.removeItem(at: destination)
         }

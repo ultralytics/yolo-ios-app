@@ -179,7 +179,7 @@ Snapdragon 和 MediaTek NPU 以及 LiteRT GPU 和 XNNPACK CPU 后端上完整编
 使用 Swift Package Manager 将 `UltralyticsYOLO` package 添加到你的应用：
 
 ```swift
-.package(url: "https://github.com/ultralytics/yolo-ios-app.git", from: "8.9.27")
+.package(url: "https://github.com/ultralytics/yolo-ios-app.git", from: "8.9.28")
 ```
 
 不再支持 CocoaPods：8.9.24 是 CocoaPods trunk 上的最后一个版本，`v8.9.25` 标签是最后一个包含 podspec 的版本。

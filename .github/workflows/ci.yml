@@ -103,7 +103,8 @@ jobs:
           xcodebuild \
             -project YOLOiOSApp/YOLOiOSApp.xcodeproj \
             -scheme YOLOiOSApp \
-            -destination "platform=macOS,variant=Mac Catalyst" \
+            -configuration Release \
+            -destination "generic/platform=macOS,variant=Mac Catalyst" \
             -derivedDataPath Build/ \
             CODE_SIGNING_ALLOWED=NO \
             build

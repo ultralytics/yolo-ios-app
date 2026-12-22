@@ -11,6 +11,12 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     options connectionOptions: UIScene.ConnectionOptions
   ) {
     guard let windowScene = (scene as? UIWindowScene) else { return }
+    #if targetEnvironment(macCatalyst)
+      windowScene.sizeRestrictions?.minimumSize = CGSize(width: 480, height: 600)
+      // The camera fills the window, so the title bar floats over it as the status bar does on iPhone.
+      windowScene.titlebar?.titleVisibility = .hidden
+      windowScene.titlebar?.toolbar = nil
+    #endif
 
     window = UIWindow(windowScene: windowScene)
 

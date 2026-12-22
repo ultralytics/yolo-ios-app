@@ -34,6 +34,7 @@ Ensure you have the following before you begin:
 
 - **Xcode:** The app requires [Xcode](https://developer.apple.com/xcode/) installed on your macOS machine. You can download it from the [Mac App Store](https://apps.apple.com/us/app/xcode/id497799835).
 - **iOS Device:** An iPhone or iPad running [iOS 16.0](https://www.apple.com/os/ios/) or later is needed for testing.
+- **Mac (optional):** The same app target also runs as a Mac app through [Mac Catalyst](https://developer.apple.com/mac-catalyst/). Choose the **My Mac (Mac Catalyst)** destination in Xcode; it uses the Mac's default camera, and the camera button switches between connected cameras.
 - **Apple Developer Account:** A free [Apple Developer account](https://developer.apple.com/programs/enroll/) is sufficient for testing on your device.
 
 ### Installation

@@ -33,6 +33,8 @@ xcodebuild -scheme UltralyticsYOLO -sdk iphonesimulator -derivedDataPath Build/ 
   IPHONEOS_DEPLOYMENT_TARGET=16.0 build test # -only-testing:YOLOTests/PlotTests for one class
 ```
 
+The Mac app is the same target built for Mac Catalyst: `xcodebuild -project YOLOiOSApp/YOLOiOSApp.xcodeproj -scheme YOLOiOSApp -destination "platform=macOS,variant=Mac Catalyst" build`.
+
 `swift test` cannot build this UIKit package. CI (`ci.yml`) runs simulator tests and a `generic/platform=iOS` app build on Xcode 27, and strict Periphery on SDK sources (unused internal code fails) on `macos-latest` (Xcode 26), so iOS 27 SDK APIs also need `#if compiler(>=6.4)`. Keep `swift-tools-version: 5.10` and iOS 13 compatibility in the SDK. Camera and Core AI changes need a physical device; tests never hit the network.
 
 ## Where to look
@@ -46,13 +48,14 @@ xcodebuild -scheme UltralyticsYOLO -sdk iphonesimulator -derivedDataPath Build/ 
 - `ultralytics/yolo-flutter-app` pins this package `< 9.0`, so a public API break is a `9.0` change. The package ships only through Swift Package Manager.
 - `README.md` and `README.zh-CN.md` are translations: change both. `docs/performance.md` is the canonical profiling record.
 - Task order everywhere (tables, `appTasks`, `remoteModelsInfo`, export matrix, download script): `detect, segment, semantic, depth, classify, pose, obb`.
-- Official assets are `yolo26{n,s,m,l,x}{"",-seg,-sem,-depth,-cls,-pose,-obb}.{mlpackage,aimodel}.zip` in release `v8.3.0`, 224 for classify and 640 otherwise: Core ML int8 `nms=False`; Core AI FP16 raw head (`nms=None`) decoded by Swift NMS.
+- Official assets are `yolo26{n,s,m,l,x}{"",-seg,-sem,-depth,-cls,-pose,-obb}.{mlpackage,aimodel}.zip` in release `v8.3.0`, 224 for classify and 640 otherwise: Core ML int8 `nms=False`; Core AI int8 (`quantize=8`, calibrated) raw head (`nms=None`) decoded by Swift NMS.
 - Core ML is the default. The SDK selects Core AI only by extension (`.aimodel` path or `.aimodel.zip` URL on iOS 27+ devices), never by availability; the app's only opt-in is the Settings toggle `use_core_ai` (`preferredModelExtension` in `RemoteModels.swift`).
 
 ## Pitfalls
 
 - The simulator SDK has no `CoreAI.framework`, so `CoreAIRequest.swift` compiles only in CI's device build and no test runs it. Keep its one evict-and-retry after `nilError` (stale iOS 27.0 specialization cache).
-- `useGpu` is a misnomer kept for Flutter parity: for Core ML, `true` is `.cpuAndNeuralEngine` on iOS 16+ (GPU excluded on purpose; don't switch to `.all`) and `.all` on iOS 13–15; for Core AI, `true` uses default specialization (Neural Engine, GPU, CPU); `false` is CPU only for both.
+- `useGpu` is a misnomer kept for Flutter parity: for Core ML, `true` is `.cpuAndNeuralEngine` on iOS 16+ (GPU excluded on purpose; don't switch to `.all`) and `.all` on iOS 13–15; for Core AI, `true` prefers the Neural Engine with GPU and CPU still allowed (the default options pick the GPU on a Mac, 2-4x slower); `false` is CPU only for both.
 - YOLO26 NMS-free models ignore `iouThreshold` (`requiresNMS` false), so IoU bugs reproduce only with YOLO11, `nms=None`, or Core AI assets. `confidenceThreshold` reaches Vision NMS only through `ThresholdProvider`; raw-tensor decoders filter in Swift.
-- Two on-device caches, SDK `YOLOModelCache` and app `ModelCacheManager`: replacing release assets in place needs both `standardizedAssetRevision` and `assetRevision` bumped, or devices keep stale models.
+- Two on-device caches, SDK `YOLOModelCache` and app `ModelCacheManager`: replacing release assets in place needs that format's revision bumped in both (`standardizedAssetRevision` and `assetRevision` for Core ML, `standardizedCoreAIAssetRevision` and `coreAIAssetRevision` for Core AI), or devices keep stale models.
+- Mac Catalyst: cameras report `.front` or no position, never `.back`, and deliver landscape buffers whatever `videoOrientation` says (it stays `.portrait`). There is one layout for iPad and Mac, chosen by size class, not by platform. The package tests have no host app, so `YOLOView` tests fail on a Mac destination; CI only builds the Mac app.
 - iOS 27 hides an external display unless `registerSceneAccessory(.externalNonInteractive(...))` runs (`ViewController+ExternalDisplay.swift`); the Info.plist role covers iOS 16–26.

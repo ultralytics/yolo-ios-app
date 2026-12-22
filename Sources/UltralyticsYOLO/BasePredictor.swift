@@ -421,9 +421,7 @@ public class BasePredictor: Predictor, @unchecked Sendable {
     do {
       if let request = request as? CoreAIRequest, let image = currentImage {
         currentImage = nil
-        let input = try coreAIInput(from: image, for: request)
-        tPreEnd = CACurrentMediaTime()
-        request.outputs = try request.infer(input)
+        request.outputs = try coreAIOutputs(from: image, for: request)
       } else {
         try handler.perform([request])
       }

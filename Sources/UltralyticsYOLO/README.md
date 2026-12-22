@@ -56,7 +56,7 @@ Alternatively, declare the dependency in your own `Package.swift`:
 ```swift
 // In your Package.swift dependencies array
 dependencies: [
-    .package(url: "https://github.com/ultralytics/yolo-ios-app.git", from: "8.9.25")
+    .package(url: "https://github.com/ultralytics/yolo-ios-app.git", from: "8.9.26")
 ]
 
 // In your target's dependencies
@@ -294,7 +294,7 @@ URL patterns:
 - Core ML: `https://github.com/ultralytics/yolo-ios-app/releases/download/v8.3.0/<model>.mlpackage.zip`
 - LiteRT: `https://github.com/ultralytics/yolo-flutter-app/releases/download/v0.7.0/<model>_int8.tflite`
 
-Core ML (`.mlpackage`) remains the default. Core AI (`.aimodel`) is an opt-in for iOS 27 and later devices: pass an `.aimodel` path or an `.aimodel.zip` URL. It is not available on earlier iOS versions or in the iOS Simulator. The official opt-in assets are FP16 `.aimodel.zip` archives with the same model IDs in the same `v8.3.0` release; both formats carry the same Ultralytics metadata, `BasePredictor.isCoreAIAvailable` tells you whether the current device can run them, and [docs/performance.md](../../docs/performance.md#-core-ai-backend) records the measured trade-offs.
+Core ML (`.mlpackage`) remains the default. Core AI (`.aimodel`) is an opt-in for iOS 27 and later devices: pass an `.aimodel` path or an `.aimodel.zip` URL. It is not available on earlier iOS versions or in the iOS Simulator. The official opt-in assets are INT8 `.aimodel.zip` archives with the same model IDs in the same `v8.3.0` release; both formats carry the same Ultralytics metadata, `BasePredictor.isCoreAIAvailable` tells you whether the current device can run them, and [docs/performance.md](../../docs/performance.md#-core-ai-backend) records the measured trade-offs.
 
 The `YOLO` class can load a Core ML or Core AI release URL directly; it downloads once and caches the model locally (compiling Core ML models; Core AI models are specialized by the system on first load). If you download manually, unzip the `.mlpackage.zip` asset and add the `.mlpackage` to your app target's "Copy Bundle Resources" build phase.
 
@@ -305,7 +305,7 @@ The [repository root README](../../README.md#-official-model-assets) is the auth
 The published `v8.3.0` binary properties are recorded in the
 [repository root README](../../README.md#-official-model-assets). The export workflow in
 [`scripts/export-models.py`](../../scripts/export-models.py) defines the official task/size matrix, Core ML int8
-and Core AI FP16 settings, `.mlpackage.zip` and `.aimodel.zip` packaging, the optional local app-copy step, and optional GitHub release upload.
+and Core AI int8 settings, `.mlpackage.zip` and `.aimodel.zip` packaging, the optional local app-copy step, and optional GitHub release upload.
 
 ```bash
 uv venv --python 3.13 .venv
@@ -318,12 +318,12 @@ Use `--copy-to-app` to copy exported packages into `YOLOiOSApp/Models/<Task>/` f
 
 With `ultralytics>=8.4.142`, use `nms=False` to reproduce the shipped NMS-free Core ML assets, where detect, segment,
 pose, and OBB use the one-to-one head. For the opt-in Core AI assets pass `--formats coreai` to the script, or export
-with `format="coreai", quantize=16` (macOS 26 or later on Apple silicon, `ultralytics>=8.4.155`, `coreai-torch>=0.4.2`). Core AI assets keep the raw one-to-many head, which the SDK decodes with its existing Swift NMS and
+with `format="coreai", quantize=8` and the task's calibration `data` (macOS 26 or later on Apple silicon, `ultralytics>=8.4.252`, `coreai-torch>=0.4.2`, `coreai-opt>=0.5.0`). Core AI assets keep the raw one-to-many head, which the SDK decodes with its existing Swift NMS and
 which measured about twice as fast on device ([docs/performance.md](../../docs/performance.md#-core-ai-backend)).
 Semantic, depth, and classification retain their native outputs. For Core ML, use `nms=None` for raw one-to-many
 outputs with Swift-side NMS, or `nms=True` for embedded NMS on supported tasks. Core AI has no NMS operator, so
-`nms=True` does not apply to it. With `useGpu: true` (hardware acceleration) Core AI places the model across the
-Neural Engine, GPU and CPU; `useGpu: false` pins it to the CPU. The predictors decode the actual Vision observations and tensor
+`nms=True` does not apply to it. With `useGpu: true` (hardware acceleration) Core AI prefers the Neural Engine, with
+the GPU and CPU as fallbacks; `useGpu: false` pins it to the CPU. The predictors decode the actual Vision observations and tensor
 layouts of either backend by shape, so existing YOLO11 and YOLO26 assets and both heads remain supported.
 
 ## 🤝 Contributing

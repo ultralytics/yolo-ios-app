@@ -55,7 +55,7 @@ The primary iOS application allows easy real-time YOLO inference using your devi
 
 ### [**Swift Package (YOLO Library)**](https://github.com/ultralytics/yolo-ios-app/tree/main/Sources/UltralyticsYOLO)
 
-A lightweight [Swift](https://developer.apple.com/swift/) package designed for iOS and iPadOS. It handles model loading, inference, and postprocessing for YOLO models like YOLO26 in your own applications, with a few lines of [SwiftUI](https://developer.apple.com/xcode/swiftui/):
+A lightweight [Swift](https://developer.apple.com/swift/) package designed for iOS, iPadOS and Mac (through [Mac Catalyst](https://developer.apple.com/mac-catalyst/)). It handles model loading, inference, and postprocessing for YOLO models like YOLO26 in your own applications, with a few lines of [SwiftUI](https://developer.apple.com/xcode/swiftui/):
 
 ```swift
 // Perform inference on a UIImage
@@ -83,7 +83,7 @@ The main YOLOiOSApp **bundles all seven nano models** (one per task: detect, seg
 | Runtime asset                 | Used by                                      | Release                                                                                          |
 | ----------------------------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------ |
 | Core ML int8 `.mlpackage.zip` | iOS app, Swift package, Flutter on iOS/macOS | [yolo-ios-app `v8.3.0`](https://github.com/ultralytics/yolo-ios-app/releases/tag/v8.3.0)         |
-| Core AI FP16 `.aimodel.zip`   | Opt-in: iOS app, Swift package on iOS 27+    | [yolo-ios-app `v8.3.0`](https://github.com/ultralytics/yolo-ios-app/releases/tag/v8.3.0)         |
+| Core AI INT8 `.aimodel.zip`   | Opt-in: iOS app, Swift package on iOS 27+    | [yolo-ios-app `v8.3.0`](https://github.com/ultralytics/yolo-ios-app/releases/tag/v8.3.0)         |
 | LiteRT int8 `.tflite`         | Flutter on Android                           | [yolo-flutter-app `v0.7.0`](https://github.com/ultralytics/yolo-flutter-app/releases/tag/v0.7.0) |
 
 URL patterns:
@@ -112,36 +112,37 @@ Flutter repo's Android export script and release assets.
 | Tasks              | detect, seg, sem, depth, cls, pose, obb | detect, seg, sem, depth, cls, pose, obb | detect, seg, sem, depth, cls, pose, obb |
 | Format             | `.mlpackage.zip`                        | `.aimodel.zip`                          | `.tflite`                               |
 | Runs on            | iOS 13+, iOS Simulator                  | iOS 27+ devices                         | Android                                 |
-| `quantize`         | `8`                                     | `16`                                    | `8`                                     |
+| `quantize`         | `8`                                     | `8`                                     | `8`                                     |
 | `imgsz`            | `224` cls; `640` others                 | `224` cls; `640` others                 | `224` cls; `640` others                 |
 | `nms`              | `False`                                 | `None`                                  | `None`                                  |
 | `end2end` metadata | `False` sem/depth/cls; `True` others    | `False`                                 | `False`                                 |
-| Calibration        | exporter default                        | None (FP16)                             | exporter default (task datasets)        |
+| Calibration        | exporter default                        | task datasets                           | exporter default (task datasets)        |
 | Preprocessing      | Vision                                  | Swift (letterbox, Accelerate)           | Android native                          |
 | Postprocessing     | Swift                                   | Swift (with NMS)                        | Android native                          |
 
-Export scripts require `ultralytics>=8.4.142`, and `>=8.4.155` for Core AI. Core ML assets use `nms=False` to select the NMS-free head for detect,
+Export scripts require `ultralytics>=8.4.142`, and `>=8.4.252` for Core AI. Core ML assets use `nms=False` to select the NMS-free head for detect,
 segment, pose, and OBB. Core AI assets keep the package default raw head (`nms=None`), which the SDK decodes with its
 existing Swift NMS: on an iPhone 17 Pro it is about twice as fast in inference as both the Core AI end-to-end head and
 the Core ML assets ([docs/performance.md](docs/performance.md#-core-ai-backend)). Core AI has no NMS operator, so there
-is no NMS pipeline stage as in Core ML. The official Core AI assets are FP16, roughly twice the download size of the
-int8 Core ML assets. `ultralytics>=8.4.249` also exports INT8 (`quantize=8`) and W8A16 (`quantize="w8a16"`) Core AI
-models, which the SDK loads the same way. On an iPhone 17 Pro with hardware acceleration, all three tested Core AI
-precisions of YOLO26n were faster end to end than Core ML for all seven tasks
+is no NMS pipeline stage as in Core ML. The official Core AI assets are INT8 (`quantize=8`, weights and activations,
+calibrated on each task's dataset), about the download size of the int8 Core ML assets and the fastest Core AI
+precision on iPhone and Mac for every task but classification, where W8A16 is level or 0.05 ms ahead. The SDK loads FP16 (`quantize=16`) and W8A16 (`quantize="w8a16"`) Core AI models the same
+way. On an iPhone 17 Pro with hardware acceleration, the INT8 Core AI assets were faster end to end than Core ML for all
+seven YOLO26n tasks, and 1.3x to 1.5x faster for YOLO26s to x detection
 ([docs/performance.md](docs/performance.md#ios-273-results)).
 Both formats carry the same Ultralytics metadata keys (`task`, `names`, `imgsz`, `stride`, `end2end`, ...),
 and the SDK decodes either head by output shape.
-With `useGpu` true (hardware acceleration) Core AI places the model across the Neural Engine, GPU and CPU; `useGpu`
-false pins it to the CPU. Semantic, depth, and classification retain their native outputs. LiteRT uses `nms=None`
+With `useGpu` true (hardware acceleration) Core AI prefers the Neural Engine, with the GPU and CPU as fallbacks; `useGpu`
+false pins it to the CPU, where the Core ML assets are about 3x faster. Semantic, depth, and classification retain their native outputs. LiteRT uses `nms=None`
 for raw one-to-many outputs with Android-side NMS. `nms=True` embeds NMS where supported. The `end2end` metadata
 field describes the exported graph; use `nms` to configure exports.
 
 ### Core ML and Core AI Release Workflow
 
 The published `v8.3.0` binary dimensions are recorded above. The export script
-[`scripts/export-models.py`](scripts/export-models.py) defines the official exports, int8 Core ML and FP16 Core AI
+[`scripts/export-models.py`](scripts/export-models.py) defines the official exports, int8 Core ML and int8 Core AI
 settings, `.mlpackage.zip` and `.aimodel.zip` packaging, the optional local app-copy step, and optional GitHub release
-upload. It exports Core ML by default; add `--formats coreai` (or `--formats coreml coreai`) for the opt-in Core AI assets, which needs macOS 26 or later on Apple silicon, `ultralytics>=8.4.155` and `coreai-torch>=0.4.2`. If its export matrix
+upload. It exports Core ML by default; add `--formats coreai` (or `--formats coreml coreai`) for the opt-in Core AI assets, which needs macOS 26 or later on Apple silicon, `ultralytics>=8.4.252`, `coreai-torch>=0.4.2` and `coreai-opt>=0.5.0`. If its export matrix
 changes, replace the generated assets in `v8.3.0` and update this table together.
 
 ```bash
@@ -187,7 +188,7 @@ Ready to integrate YOLO into your own project? Explore the Swift Package and exa
 Add the `UltralyticsYOLO` package to your app with Swift Package Manager:
 
 ```swift
-.package(url: "https://github.com/ultralytics/yolo-ios-app.git", from: "8.9.25")
+.package(url: "https://github.com/ultralytics/yolo-ios-app.git", from: "8.9.26")
 ```
 
 CocoaPods is not supported: 8.9.24 is the last release on CocoaPods trunk, and the `v8.9.25` tag is the last with a

@@ -11,9 +11,9 @@ The script exports the official YOLO26 task x size matrix to int8 Core ML
 `.mlpackage` directories, zips each package as `<model>.mlpackage.zip`, and
 optionally uploads the archives to the release used by RemoteModels.swift.
 
-Add `--formats coreai` (or `--formats coreml coreai`) to export the opt-in FP16
+Add `--formats coreai` (or `--formats coreml coreai`) to export the opt-in INT8
 Core AI `.aimodel` assets. That needs macOS 26+ on Apple silicon,
-`ultralytics>=8.4.155` and `uv pip install "coreai-torch>=0.4.2"`.
+`ultralytics>=8.4.252` and `uv pip install "coreai-torch>=0.4.2" "coreai-opt>=0.5.0"`.
 """
 
 from __future__ import annotations
@@ -30,6 +30,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 import coremltools as ct
 from ultralytics import YOLO, __version__
+from ultralytics.cfg import TASK2CALIBRATIONDATA
 from ultralytics.utils.checks import check_version
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -39,10 +40,12 @@ DEFAULT_REPO = "ultralytics/yolo-ios-app"
 DEFAULT_TAG = "v8.3.0"
 SIZES = ("n", "s", "m", "l", "x")
 # Export arguments and the file that marks a complete export, per format. Core ML uses the NMS-free head. Core AI keeps
-# the default raw head, which measured about 2x faster in inference on device. Official Core AI assets use FP16.
+# the default raw head, which measured about 2x faster in inference on device, and is INT8 like Core ML: half the
+# download of FP16 and the fastest precision on iPhone and Mac for every task but classification. Its activations
+# are calibrated on the task dataset.
 FORMATS = {
     "coreml": ({"quantize": 8, "nms": False}, ".mlpackage", "Manifest.json"),
-    "coreai": ({"quantize": 16}, ".aimodel", "metadata.json"),
+    "coreai": ({"quantize": 8}, ".aimodel", "metadata.json"),
 }
 
 
@@ -100,14 +103,14 @@ def zip_model(package: Path) -> Path:
 
 
 def verify_aimodel(package: Path, task_name: str, imgsz: int) -> None:
-    """Verify that a Core AI asset has the required mobile export contract: FP16 with the raw head."""
+    """Verify that a Core AI asset has the required mobile export contract: INT8 with the raw head."""
     metadata = json.loads((package / "metadata.json").read_text())["creatorDefinedMetadata"]
     if ast.literal_eval(metadata.get("imgsz", "[]")) != [imgsz, imgsz]:
         raise ValueError(f"{package.name} input is {metadata.get('imgsz')}; expected {imgsz}x{imgsz}")
     if metadata.get("task") != task_name:
         raise ValueError(f"{package.name} metadata task is {metadata.get('task')}; expected {task_name}")
-    if ast.literal_eval(metadata.get("args", "{}")).get("quantize") != 16 or metadata.get("end2end") != "False":
-        raise ValueError(f"{package.name} metadata does not record quantize=16 and end2end=False")
+    if ast.literal_eval(metadata.get("args", "{}")).get("quantize") != 8 or metadata.get("end2end") != "False":
+        raise ValueError(f"{package.name} metadata does not record quantize=8 and end2end=False")
 
 
 def verify_mlpackage(package: Path, task_name: str, imgsz: int) -> None:
@@ -168,7 +171,7 @@ def upload_assets(repo: str, tag: str, assets: list[Path]) -> None:
 def main() -> None:
     """Export, package, and optionally upload the selected formats' assets."""
     args = parse_args()
-    required = ">=8.4.155" if "coreai" in args.formats else ">=8.4.142"
+    required = ">=8.4.252" if "coreai" in args.formats else ">=8.4.142"
     check_version(__version__, required, name="ultralytics", hard=True)
     output_dir = args.output_dir.resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -187,6 +190,8 @@ def main() -> None:
                     shutil.rmtree(package)
                 print(f"\nExporting {model_id} ({task_name}, {fmt}, imgsz={task.imgsz})")
                 model = YOLO(checkpoint)
+                if fmt == "coreai":
+                    export_args = {**export_args, "data": TASK2CALIBRATIONDATA[task_name]}
                 package = Path(model.export(format=fmt, imgsz=task.imgsz, **export_args)).resolve()
                 if not (package / marker).exists():
                     raise FileNotFoundError(f"Export did not create a valid {suffix}: {package}")

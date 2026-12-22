@@ -15,7 +15,7 @@ import CoreML
 import QuartzCore
 import Vision
 
-#if canImport(CoreAI)
+#if canImport(CoreAI) && arch(arm64)
   import CoreAI
 #endif
 
@@ -53,7 +53,7 @@ final class CoreAIRequest: VNRequest, @unchecked Sendable {
 extension BasePredictor {
   /// Whether this build and OS can run Core AI (`.aimodel`) models: iOS 27 or later on a device.
   public static var isCoreAIAvailable: Bool {
-    #if canImport(CoreAI)
+    #if canImport(CoreAI) && arch(arm64)
       if #available(iOS 27.0, *) { return true }
     #endif
     return false
@@ -69,7 +69,7 @@ extension BasePredictor {
 
   /// Loads a Core AI model and installs it as this predictor's request.
   func loadCoreAIModel(at url: URL, useGpu: Bool, functionName: String?) throws {
-    #if canImport(CoreAI)
+    #if canImport(CoreAI) && arch(arm64)
       if #available(iOS 27.0, *) {
         let metadata = try Self.coreAIMetadata(at: url)
         labels = Self.parseLabels(from: metadata)
@@ -175,7 +175,7 @@ extension BasePredictor {
   }
 }
 
-#if canImport(CoreAI)
+#if canImport(CoreAI) && arch(arm64)
   @available(iOS 27.0, *)
   extension CoreAIRequest {
     /// Loads and specializes an `.aimodel`. `useGpu` keeps its SDK meaning of hardware acceleration: when true Core AI

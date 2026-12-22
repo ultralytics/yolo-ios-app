@@ -36,26 +36,26 @@ jobs:
 
       - name: Build and Test
         run: |
-          IOS_SIMULATOR=$(xcrun simctl list devices available | grep -E "iPhone.*" | head -1 | sed -E 's/.*\(([A-Z0-9-]+)\).*/\1/')
-          if [ -z "$IOS_SIMULATOR" ]; then
-            IOS_DEVICE_TYPE=$(xcrun simctl list devicetypes | grep -E "iPhone" | tail -1 | sed -E 's/.*\(([^)]+)\).*/\1/')
-            IOS_RUNTIME=$(xcrun simctl list runtimes available | grep -E "iOS" | tail -1 | sed -E 's/.*\(([^)]+)\).*/\1/')
-            IOS_SIMULATOR=$(xcrun simctl create "CI iPhone" "$IOS_DEVICE_TYPE" "$IOS_RUNTIME")
-          fi
-          DESTINATION="platform=iOS Simulator,id=$IOS_SIMULATOR,arch=arm64"
           XCODEBUILD=(xcodebuild -scheme UltralyticsYOLO -sdk iphonesimulator -derivedDataPath Build/
-            -destination "$DESTINATION" -enableCodeCoverage YES IPHONEOS_DEPLOYMENT_TARGET=16.0)
+            -enableCodeCoverage YES IPHONEOS_DEPLOYMENT_TARGET=16.0)
 
-          "${XCODEBUILD[@]}" build-for-testing
+          "${XCODEBUILD[@]}" -destination "generic/platform=iOS Simulator" ARCHS=arm64 build-for-testing
 
-          # The simulator test runner sometimes hangs before connecting and no test runs; reboot and retry only that
+          # The hosted simulator sometimes stalls. Healthy runs boot in 2 minutes and test in 6, so cap both, and retry
+          # a stall once on a new simulator. Any other failure ends the job.
+          limit() { perl -e 'alarm shift; exec @ARGV' "$@"; }  # macOS has no timeout command; exits 142 on expiry
           set -o pipefail
           for attempt in 1 2; do
-            xcrun simctl bootstatus "$IOS_SIMULATOR" -b
-            "${XCODEBUILD[@]}" test-without-building 2>&1 | tee test.log && exit 0
-            grep -q "hung before establishing connection" test.log || exit 1
-            echo "::warning::Test runner hung before connecting (attempt $attempt)"
-            xcrun simctl shutdown "$IOS_SIMULATOR" || true
+            rm -rf Build/Build/ProfileData  # the coverage report reads a single simulator's profile
+            IOS_SIMULATOR=$(xcrun simctl create "CI iPhone" "iPhone 17 Pro")
+            status=0
+            { limit 180 xcrun simctl bootstatus "$IOS_SIMULATOR" -b && limit 480 "${XCODEBUILD[@]}" \
+              -destination "platform=iOS Simulator,id=$IOS_SIMULATOR,arch=arm64" test-without-building; } 2>&1 |
+              tee test.log || status=$?
+            [ "$status" -eq 0 ] && exit 0
+            [ "$status" -eq 142 ] || grep -Eq "hung before establishing connection|Unable to find a device matching|Asynchronous wait failed" test.log || exit 1
+            echo "::warning::Simulator stalled (attempt $attempt, status $status)"
+            limit 60 xcrun simctl delete "$IOS_SIMULATOR" || true
           done
           exit 1
 

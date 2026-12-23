@@ -132,6 +132,8 @@ public final class YOLOView: UIView, VideoCaptureDelegate {
   private var busy = false
   var task = YOLOTask.detect
   var modelName: String = ""
+  /// The newest model load. Each load waits for the one before it, so the last requested model is the one that stays.
+  private var modelLoad: Task<Void, Never>?
   let maxBoundingBoxViews = 100
   var boundingBoxViews = [BoundingBoxView]()
   public var sliderNumItems = UISlider()
@@ -237,36 +239,39 @@ public final class YOLOView: UIView, VideoCaptureDelegate {
       return
     }
 
-    activityIndicator.startAnimating()
     guard let modelURL = ModelPathResolver.resolve(modelPathOrName) else {
-      activityIndicator.stopAnimating()
       completion?(.failure(PredictorError.modelFileNotFound))
       return
     }
 
-    BasePredictor.create(for: task, modelURL: modelURL, isRealTime: true) {
-      @Sendable [weak self] result in
-      Task { @MainActor in
-        guard let self = self else { return }
-        self.activityIndicator.stopAnimating()
-        switch result {
-        case .success(let predictor):
-          self.boundingBoxViews.forEach { $0.hide() }
-          self.removeClassificationLayers()
-          self.task = task
-          self.setupSublayers()
-          self.modelName = modelURL.deletingPathExtension().lastPathComponent
-          // The new predictor starts at its defaults; apply the slider values before the first frame.
-          predictor.setNumItemsThreshold(numItems: self.getNumItemsThreshold())
-          predictor.setConfidenceThreshold(confidence: self.getConfidenceThreshold())
-          predictor.setIouThreshold(iou: self.getIouThreshold())
-          self.videoCapture.predictor = predictor
-          self.labelName.text = processString(self.modelName)
-          completion?(.success(()))
-        case .failure(let error):
-          YOLOLog.error("Failed to load model: \(error)")
-          completion?(.failure(error))
+    let previousLoad = modelLoad
+    modelLoad = Task { @MainActor [weak self] in
+      await previousLoad?.value
+      self?.activityIndicator.startAnimating()
+      let result = await withCheckedContinuation { continuation in
+        BasePredictor.create(for: task, modelURL: modelURL, isRealTime: true) {
+          continuation.resume(returning: $0)
         }
+      }
+      guard let self = self else { return }
+      self.activityIndicator.stopAnimating()
+      switch result {
+      case .success(let predictor):
+        self.boundingBoxViews.forEach { $0.hide() }
+        self.removeClassificationLayers()
+        self.task = task
+        self.setupSublayers()
+        self.modelName = modelURL.deletingPathExtension().lastPathComponent
+        // The new predictor starts at its defaults; apply the slider values before the first frame.
+        predictor.setNumItemsThreshold(numItems: self.getNumItemsThreshold())
+        predictor.setConfidenceThreshold(confidence: self.getConfidenceThreshold())
+        predictor.setIouThreshold(iou: self.getIouThreshold())
+        self.videoCapture.predictor = predictor
+        self.labelName.text = processString(self.modelName)
+        completion?(.success(()))
+      case .failure(let error):
+        YOLOLog.error("Failed to load model: \(error)")
+        completion?(.failure(error))
       }
     }
   }

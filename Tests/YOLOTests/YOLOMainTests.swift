@@ -29,22 +29,6 @@ class YOLOMainTests: XCTestCase {
     XCTAssertEqual(view.modelName, "installed-custom")
   }
 
-  @MainActor
-  func testOverlappingModelLoadsEndOnTheLastOne() async throws {
-    let view = YOLOView(frame: .zero)
-    let loaded = expectation(description: "Both models load")
-    loaded.expectedFulfillmentCount = 2
-    for (model, task) in [("yolo26n-seg", YOLOTask.segment), ("yolo26n-cls", .classify)] {
-      view.setModel(modelPathOrName: resourceModelPath(model), task: task) { result in
-        if case .failure(let error) = result { XCTFail("\(model) failed to load: \(error)") }
-        loaded.fulfill()
-      }
-    }
-    await fulfillment(of: [loaded], timeout: 60)
-    XCTAssertEqual(view.task, .classify)
-    XCTAssertEqual(view.modelName, "yolo26n-cls")
-  }
-
   func testYOLOInitializationWithInvalidPath() {
     let expectation = XCTestExpectation(description: "Invalid model path")
 

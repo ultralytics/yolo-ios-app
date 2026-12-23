@@ -239,9 +239,7 @@ public final class YOLOView: UIView, VideoCaptureDelegate {
       return
     }
 
-    activityIndicator.startAnimating()
     guard let modelURL = ModelPathResolver.resolve(modelPathOrName) else {
-      activityIndicator.stopAnimating()
       completion?(.failure(PredictorError.modelFileNotFound))
       return
     }
@@ -249,6 +247,7 @@ public final class YOLOView: UIView, VideoCaptureDelegate {
     let previousLoad = modelLoad
     modelLoad = Task { @MainActor [weak self] in
       await previousLoad?.value
+      self?.activityIndicator.startAnimating()
       let result = await withCheckedContinuation { continuation in
         BasePredictor.create(for: task, modelURL: modelURL, isRealTime: true) {
           continuation.resume(returning: $0)

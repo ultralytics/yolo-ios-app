@@ -162,7 +162,7 @@ uv run python scripts/export-models.py --formats coreai --upload --repo ultralyt
 Flutter package 使用的 Android 资源在 Flutter 仓库中维护，而不在本 iOS 仓库中。其规范导出脚本是
 `ultralytics/yolo-flutter-app` 仓库中的 `scripts/export-tflite-models.py`（需要 `ultralytics>=8.4.251`）；它将匹配的
 YOLO26 任务/尺寸矩阵导出为静态 INT8（`quantize=8`）`.tflite` 资源（int8 权重与激活、FP32 头部输出），可在
-Snapdragon 和 MediaTek NPU 以及 LiteRT GPU 和 XNNPACK CPU 后端上完整编译运行，并发布在 `yolo-flutter-app`
+Snapdragon 和 MediaTek Dimensity 9500 NPU 以及 LiteRT GPU 和 XNNPACK CPU 后端上完整编译运行，并发布在 `yolo-flutter-app`
 `v0.7.0` 中。
 
 ## 🛠️ 快速开始

@@ -171,8 +171,8 @@ The script exports from checkpoints named `yolo26<size><suffix>.pt`, for example
 The Android assets used by the Flutter package are maintained in the Flutter repo, not this iOS repo. Their canonical
 export script is `scripts/export-tflite-models.py` in `ultralytics/yolo-flutter-app` (`ultralytics>=8.4.251`); it
 exports the matching YOLO26 task/size matrix as static INT8 (`quantize=8`) `.tflite` assets (int8 weights and
-activations with FP32 head outputs), compiling cleanly on Snapdragon and MediaTek NPUs as well as LiteRT GPU and
-XNNPACK CPU backends, and is published in `yolo-flutter-app` `v0.7.0`.
+activations with FP32 head outputs), compiling cleanly on Snapdragon and MediaTek Dimensity 9500 NPUs as well as LiteRT
+GPU and XNNPACK CPU backends, and is published in `yolo-flutter-app` `v0.7.0`.
 
 ## 🛠️ Quickstart Guide
 

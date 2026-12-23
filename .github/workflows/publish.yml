@@ -165,6 +165,18 @@ jobs:
       - name: Push to Xcode Cloud
         run: git push --force origin testflight
 
+  app-store:
+    needs: [check, release, testflight]
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      # A separate run, so waiting for approval doesn't hold up this workflow's queue
+      - run: gh workflow run app-store.yml -R "$GITHUB_REPOSITORY" -f version="$VERSION"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.check.outputs.marketing_version }}
+
   notify:
     needs: [check, release, testflight]
     if: always() && (needs.check.outputs.new_version == 'true' || needs.testflight.result == 'failure') && github.run_attempt == '1'

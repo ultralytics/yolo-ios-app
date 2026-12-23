@@ -1,0 +1,95 @@
+# Ultralytics 🚀 AGPL-3.0 License - https://ultralytics.com/license
+
+# Submit the iOS and Mac apps' TestFlight builds for App Store review once approved. publish.yml starts this for each new version
+
+name: Submit to App Store
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Released version, e.g. 8.9.27"
+        required: true
+        type: string
+
+# A newer release replaces one still waiting for approval
+concurrency:
+  group: app-store
+  cancel-in-progress: true
+
+jobs:
+  notes:
+    if: github.repository == 'ultralytics/yolo-ios-app'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      text: ${{ steps.notes.outputs.text }}
+    steps:
+      - uses: ultralytics/actions/setup-uv@main
+      - run: uv pip install --no-cache ultralytics-actions
+      - name: Write What's New text
+        id: notes
+        shell: python
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          import os, subprocess, uuid
+          from actions.utils import get_response
+
+          version = os.environ["VERSION"]
+          release = subprocess.check_output(
+              ["gh", "release", "view", f"v{version}", "-R", os.environ["GITHUB_REPOSITORY"], "--json", "body", "-q", ".body"],
+              text=True,
+          )
+          prompt = (
+              "Write the App Store 'What's New' text for the Ultralytics YOLO iPhone, iPad and Mac app from these release notes. Write for "
+              "people who use the app: 1 to 5 plain-language lines starting with '- ', under 1000 characters in total. No "
+              "Markdown, emoji, headings, links, or code names. Leave out CI, tests, and developer API changes. "
+              "State only what the release notes say. If nothing affects app users, reply '- Bug fixes and performance "
+              "improvements.' Reply with the text only."
+          )
+          notes = get_response(
+              [{"role": "system", "content": prompt}, {"role": "user", "content": release}], check_links=False
+          ).strip()
+          end = uuid.uuid4()
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+              f.write(f"text<<{end}\n{notes}\n{end}\n")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+              f.write(f"## What's New in {version}\n\n{notes}\n")
+
+  submit:
+    needs: notes
+    runs-on: macos-latest # has fastlane
+    timeout-minutes: 60
+    environment: app-store
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [ios, osx]
+    permissions: {}
+    steps:
+      - name: Submit the latest TestFlight build for review
+        env:
+          APP_STORE_CONNECT_API_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }} # fastlane API key JSON
+          NOTES: ${{ needs.notes.outputs.text }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          mkdir -p metadata/default
+          printf '%s\n' "$NOTES" > metadata/default/release_notes.txt
+          printf '%s' "$APP_STORE_CONNECT_API_KEY" > "$RUNNER_TEMP/key.json"
+          fastlane deliver \
+            --api_key_path "$RUNNER_TEMP/key.json" \
+            --app_identifier com.ultralytics.iDetection \
+            --platform ${{ matrix.platform }} \
+            --app_version "$VERSION" \
+            --metadata_path ./metadata \
+            --skip_binary_upload true \
+            --skip_screenshots true \
+            --run_precheck_before_submit false \
+            --submit_for_review true \
+            --automatic_release true \
+            --force true

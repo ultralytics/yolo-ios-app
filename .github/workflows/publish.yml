@@ -97,7 +97,6 @@ jobs:
             git push origin "$CURRENT_TAG"
           fi
           uvx --from ultralytics-actions ultralytics-actions-summarize-release
-          uv cache prune --ci
 
   testflight:
     needs: release

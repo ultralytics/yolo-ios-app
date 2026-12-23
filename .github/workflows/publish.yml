@@ -15,7 +15,7 @@ on:
         default: "main"
         type: string
       release:
-        description: "Create new tag and release"
+        description: "Release if new, then submit to the App Store"
         required: true
         type: boolean
         default: false
@@ -39,13 +39,12 @@ jobs:
       new_version: ${{ steps.check_version.outputs.new_version }}
       current_tag: ${{ steps.check_version.outputs.current_tag }}
       marketing_version: ${{ steps.check_version.outputs.marketing_version }}
-      released: ${{ steps.release.outcome == 'success' }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
-          ref: ${{ inputs.source_branch || 'main' }}
+          ref: ${{ inputs.source_branch || github.sha }}
       - id: check_version
         shell: python
         env:
@@ -83,8 +82,8 @@ jobs:
           else:
               print(f'Marketing version {current_tag} unchanged - skipping release and TestFlight')
       - uses: ultralytics/actions/setup-uv@main
+        if: steps.check_version.outputs.new_version == 'true'
       - name: Create tag and release
-        id: release
         if: steps.check_version.outputs.new_version == 'true' && (github.event_name == 'push' || inputs.release)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -117,7 +116,7 @@ jobs:
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           fetch-depth: 0
-          ref: ${{ inputs.source_branch || 'main' }}
+          ref: ${{ inputs.source_branch || github.sha }}
 
       - name: Setup Xcode
         run: |
@@ -126,15 +125,13 @@ jobs:
 
       - name: Prepare testflight branch (single commit)
         env:
-          SOURCE_BRANCH: ${{ inputs.source_branch || 'main' }}
           VERSION: ${{ needs.release.outputs.marketing_version }}
         run: |
           git config user.name "UltralyticsAssistant"
           git config user.email "web@ultralytics.com"
-          git fetch origin
 
           # Create testflight branch from source
-          git checkout -B testflight "origin/$SOURCE_BRANCH"
+          git checkout -B testflight
 
           # Squash all commits into one
           FIRST_COMMIT=$(git rev-list --max-parents=0 HEAD)
@@ -160,7 +157,7 @@ jobs:
 
   notes:
     needs: release
-    if: needs.release.outputs.released == 'true'
+    if: (github.event_name == 'push' && needs.release.outputs.new_version == 'true') || inputs.release
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -205,6 +202,7 @@ jobs:
 
   app-store:
     needs: [release, testflight, notes]
+    if: ${{ !cancelled() && !failure() && needs.notes.result == 'success' }} # testflight is optional when run by hand
     runs-on: macos-latest # has fastlane
     timeout-minutes: 60
     environment: app-store
@@ -242,7 +240,7 @@ jobs:
 
   notify:
     needs: [release, testflight]
-    if: always() && (needs.release.outputs.new_version == 'true' || needs.testflight.result == 'failure') && github.run_attempt == '1'
+    if: always() && (needs.release.outputs.new_version == 'true' || failure()) && github.run_attempt == '1'
     runs-on: ubuntu-latest
     permissions:
       contents: read

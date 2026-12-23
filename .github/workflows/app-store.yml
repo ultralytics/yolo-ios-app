@@ -46,9 +46,10 @@ jobs:
               text=True,
           )
           prompt = (
-              "Write the App Store 'What's New' text for the Ultralytics YOLO iPhone, iPad and Mac app from these release notes. Write for "
-              "people who use the app: 1 to 5 plain-language lines starting with '- ', under 1000 characters in total. No "
-              "Markdown, emoji, headings, links, or code names. Leave out CI, tests, and developer API changes. "
+              "Write the App Store 'What's New' text for the Ultralytics YOLO iPhone, iPad and Mac app from these release "
+              "notes. Write for people who use the app and know nothing about software: 1 to 5 lines starting with '- ', under "
+              "1000 characters in total, each saying what they will notice. No technical terms (INT8, GPU, Core AI, API), "
+              "Markdown, emoji, headings, or links. Leave out CI, test, developer, build, and store submission changes. "
               "State only what the release notes say. If nothing affects app users, reply '- Bug fixes and performance "
               "improvements.' Reply with the text only."
           )

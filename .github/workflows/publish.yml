@@ -2,7 +2,7 @@
 
 # Publish YOLO iOS app to TestFlight and create release
 
-name: Publish iOS App
+name: Release to TestFlight
 
 on:
   push:

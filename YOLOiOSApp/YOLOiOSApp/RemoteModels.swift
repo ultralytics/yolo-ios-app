@@ -74,10 +74,10 @@ func bundledModelFiles(in folderName: String) -> [String] {
 }
 
 /// Official + bundled model entries for `taskName` (bundled nano models preferred over remote copies).
-func makeModelEntries(for taskName: String, localFiles: [String]? = nil) -> [ModelEntry] {
+func makeModelEntries(for taskName: String) -> [ModelEntry] {
   guard let taskInfo = appTasks.first(where: { $0.name == taskName }) else { return [] }
   let task = String(describing: taskInfo.yoloTask)
-  let localEntries = (localFiles ?? bundledModelFiles(in: taskInfo.folder)).map { fileName in
+  let localEntries = bundledModelFiles(in: taskInfo.folder).map { fileName in
     ModelEntry(
       displayName: (fileName as NSString).deletingPathExtension,
       identifier: fileName, isLocalBundle: true, remoteURL: nil, task: task)
@@ -94,12 +94,10 @@ func makeModelEntries(for taskName: String, localFiles: [String]? = nil) -> [Mod
 }
 
 /// Official models grouped by task in canonical order (filtering out custom/extra bundled models).
-func officialModelGroups(localFiles: [String: [String]]? = nil) -> [(
-  task: String, entries: [ModelEntry]
-)] {
+func officialModelGroups() -> [(task: String, entries: [ModelEntry])] {
   appTasks.compactMap { task in
     let names = Set((remoteModelsInfo[task.name] ?? []).map { $0.modelName.lowercased() })
-    let entries = makeModelEntries(for: task.name, localFiles: localFiles?[task.name]).filter {
+    let entries = makeModelEntries(for: task.name).filter {
       names.contains($0.displayName.lowercased())
     }
     return entries.isEmpty ? nil : (task: task.name, entries: entries)

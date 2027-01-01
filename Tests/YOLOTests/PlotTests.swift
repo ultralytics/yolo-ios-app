@@ -28,8 +28,8 @@ class PlotTests: XCTestCase {
 
     XCTAssertGreaterThan(limbColorIndices.count, 0)
     XCTAssertGreaterThan(kptColorIndices.count, 0)
-    XCTAssertGreaterThan(skeleton.count, 0)
-    XCTAssertEqual(skeleton[0].count, 2)  // Each bone connects 2 points
+    XCTAssertGreaterThan(Keypoints.skeleton.count, 0)
+    XCTAssertEqual(Keypoints.skeleton[0].count, 2)  // Each bone connects 2 points
   }
 
   func testClassColorsFromModelMetadata() {

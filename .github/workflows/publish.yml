@@ -1,0 +1,346 @@
+# Ultralytics 🚀 AGPL-3.0 License - https://ultralytics.com/license
+
+# Create a release, publish the iOS, Mac, and visionOS apps to TestFlight, then submit them to the App Store
+
+name: Publish iOS App
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      source_branch:
+        description: "Branch to publish"
+        required: true
+        default: "main"
+        type: string
+      release:
+        description: "Release if new, then submit to the App Store"
+        required: true
+        type: boolean
+        default: false
+      testflight:
+        description: "Publish to TestFlight"
+        required: true
+        type: boolean
+        default: true
+
+jobs:
+  release:
+    if: github.repository == 'ultralytics/yolo-ios-app' && github.actor == 'glenn-jocher'
+    runs-on: ubuntu-latest
+    # Queue per job, so a release waiting on App Store processing doesn't hold up the next one
+    concurrency:
+      group: release
+      queue: max
+    permissions:
+      contents: write
+    outputs:
+      new_version: ${{ steps.check_version.outputs.new_version }}
+      current_tag: ${{ steps.check_version.outputs.current_tag }}
+      marketing_version: ${{ steps.check_version.outputs.marketing_version }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ inputs.source_branch || github.sha }}
+      - id: check_version
+        shell: python
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          import os, re, subprocess
+
+          # Read MARKETING_VERSION from project.pbxproj
+          with open('YOLOiOSApp/YOLOiOSApp.xcodeproj/project.pbxproj', 'r') as f:
+              content = f.read()
+
+          version_match = re.search(r'MARKETING_VERSION = ([^;]+);', content)
+          if not version_match:
+              raise ValueError("MARKETING_VERSION not found in project.pbxproj")
+
+          marketing_version = version_match.group(1).strip()
+          current_tag = f'v{marketing_version}'
+
+          # Gate on the release, not the tag: a run interrupted after tagging can leave the release uncreated
+          r = subprocess.run(
+              ["gh", "api", "--paginate", f"repos/{os.environ['GITHUB_REPOSITORY']}/releases?per_page=100", "--jq", ".[].tag_name"],
+              capture_output=True, text=True, check=True,
+          )
+          new_version = current_tag not in r.stdout.splitlines()
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+              f.write(
+                  f"new_version={str(new_version).lower()}\n"
+                  f"current_tag={current_tag}\n"
+                  f"marketing_version={marketing_version}\n"
+              )
+
+          if new_version:
+              print(f'New marketing version {current_tag} detected ✅')
+          else:
+              print(f'Marketing version {current_tag} unchanged - skipping release and TestFlight')
+      - uses: ultralytics/actions/setup-uv@main
+        if: steps.check_version.outputs.new_version == 'true'
+      - name: Create tag and release
+        if: steps.check_version.outputs.new_version == 'true' && (github.event_name == 'push' || inputs.release)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CURRENT_TAG: ${{ steps.check_version.outputs.current_tag }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          if [ -z "$(git tag -l "$CURRENT_TAG")" ]; then
+            git config --global user.name "UltralyticsAssistant"
+            git config --global user.email "web@ultralytics.com"
+            git tag -a "$CURRENT_TAG" -m "$(git log -1 --pretty=%B)"
+            git push origin "$CURRENT_TAG"
+          fi
+          uvx --from ultralytics-actions ultralytics-actions-summarize-release
+
+  testflight:
+    needs: release
+    if: (github.event_name == 'push' && needs.release.outputs.new_version == 'true') || inputs.testflight == true
+    runs-on: macos-latest
+    concurrency:
+      group: testflight
+      queue: max
+    permissions:
+      contents: write
+    outputs:
+      pushed_at: ${{ steps.push.outputs.pushed_at }}
+    environment:
+      name: Release - TestFlight
+      url: https://appstoreconnect.apple.com/apps
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          fetch-depth: 0
+          ref: ${{ inputs.source_branch || github.sha }}
+
+      - name: Setup Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+          xcodebuild -version
+
+      - name: Prepare testflight branch (single commit)
+        env:
+          VERSION: ${{ needs.release.outputs.marketing_version }}
+        run: |
+          git config user.name "UltralyticsAssistant"
+          git config user.email "web@ultralytics.com"
+
+          # Create testflight branch from source
+          git checkout -B testflight
+
+          # Squash all commits into one
+          FIRST_COMMIT=$(git rev-list --max-parents=0 HEAD)
+          git reset --soft "$FIRST_COMMIT"
+
+          # Resolve dependencies and include the SPM pin file when present. With no remote package
+          # dependencies, SPM does not emit a Package.resolved, so only force-add it if it exists.
+          cd YOLOiOSApp
+          xcodebuild -resolvePackageDependencies -project YOLOiOSApp.xcodeproj -scheme YOLOiOSApp
+          cd ..
+          RESOLVED="YOLOiOSApp/YOLOiOSApp.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+          if [ -f "$RESOLVED" ]; then
+            git add -f "$RESOLVED"
+          else
+            echo "No Package.resolved (project has no remote SPM dependencies) — skipping"
+          fi
+
+          # Single commit named for the version; Xcode Cloud assigns the build number when it distributes
+          git commit -m "v$VERSION"
+
+      - name: Push to Xcode Cloud
+        id: push
+        run: |
+          echo "pushed_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+          git push --force origin testflight
+
+  notes:
+    needs: release
+    if: (github.event_name == 'push' && needs.release.outputs.new_version == 'true') || inputs.release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      text: ${{ steps.notes.outputs.text }}
+    steps:
+      - uses: ultralytics/actions/setup-uv@main
+      - run: uv pip install --no-cache ultralytics-actions
+      - name: Write What's New text
+        id: notes
+        shell: python
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          VERSION: ${{ needs.release.outputs.marketing_version }}
+        run: |
+          import os, subprocess, uuid
+          from actions.utils import get_response
+
+          version = os.environ["VERSION"]
+          release = subprocess.check_output(
+              ["gh", "release", "view", f"v{version}", "-R", os.environ["GITHUB_REPOSITORY"], "--json", "body", "-q", ".body"],
+              text=True,
+          )
+          prompt = (
+              "Write the App Store 'What's New' text for the Ultralytics YOLO iPhone, iPad, Mac and Apple Vision Pro app from these release "
+              "notes. Write for people who use the app and know nothing about software: 1 to 5 lines starting with '- ', under "
+              "1000 characters in total, each saying what they will notice. No technical terms (INT8, GPU, Core AI, API), "
+              "Markdown, emoji, headings, or links. Leave out CI, test, developer, build, and store submission changes. "
+              "State only what the release notes say. If nothing affects app users, reply '- Bug fixes and performance "
+              "improvements.' Reply with the text only."
+          )
+          notes = get_response(
+              [{"role": "system", "content": prompt}, {"role": "user", "content": release}], check_links=False
+          ).strip()
+          end = uuid.uuid4()
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+              f.write(f"text<<{end}\n{notes}\n{end}\n")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+              f.write(f"## What's New in {version}\n\n{notes}\n")
+
+  app-store:
+    needs: [release, testflight, notes]
+    if: ${{ !cancelled() && !failure() && needs.notes.result == 'success' }} # testflight is optional when run by hand
+    runs-on: macos-latest # has fastlane
+    environment: app-store
+    # A newer release replaces one still waiting on build processing
+    concurrency:
+      group: app-store-${{ matrix.platform }}
+      cancel-in-progress: true
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [ios, osx, xros]
+    permissions: {}
+    steps:
+      - name: Wait for TestFlight build and submit for review
+        timeout-minutes: 90
+        env:
+          APP_STORE_CONNECT_API_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }} # fastlane API key JSON
+          NOTES: ${{ needs.notes.outputs.text }}
+          PLATFORM: ${{ matrix.platform }}
+          PUSHED_AT: ${{ needs.testflight.outputs.pushed_at }}
+          VERSION: ${{ needs.release.outputs.marketing_version }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/metadata/default" "$RUNNER_TEMP/fastlane"
+          printf '%s\n' "$NOTES" > "$RUNNER_TEMP/metadata/default/release_notes.txt"
+          printf '%s' "$APP_STORE_CONNECT_API_KEY" > "$RUNNER_TEMP/key.json"
+          cat <<'EOF' > "$RUNNER_TEMP/fastlane/Fastfile"
+          require "time"
+
+          lane :submit do
+            key = File.join(ENV["RUNNER_TEMP"], "key.json")
+            Spaceship::ConnectAPI.token = Spaceship::ConnectAPI::Token.from(filepath: key)
+            app = Spaceship::ConnectAPI::App.find("com.ultralytics.iDetection")
+            platform = Spaceship::ConnectAPI::Platform.map(ENV["PLATFORM"])
+            target = Gem::Version.new(ENV["VERSION"])
+            min_upload = ENV["PUSHED_AT"].to_s.empty? ? nil : Time.iso8601(ENV["PUSHED_AT"])
+
+            # Wait for a VALID build from this push before touching any active review
+            build = loop do
+              builds = Spaceship::ConnectAPI::Build.all(app_id: app.id, version: ENV["VERSION"], platform: platform)
+                                                   .select { |b| !b.expired && (!min_upload || (b.uploaded_date && Time.parse(b.uploaded_date) >= min_upload)) }
+              latest = builds.first
+              if latest&.processing_state == Spaceship::ConnectAPI::Build::ProcessingState::VALID
+                break latest
+              elsif latest && latest.processing_state != Spaceship::ConnectAPI::Build::ProcessingState::PROCESSING
+                UI.user_error!("Build #{latest.app_version} (#{latest.version}) failed processing: #{latest.processing_state}")
+              end
+              UI.message("Waiting for #{ENV['PLATFORM']} #{ENV['VERSION']} build (latest: #{latest ? "#{latest.version}=#{latest.processing_state}" : 'none'})...")
+              sleep(30)
+            end
+
+            # Never overwrite or cancel a newer version if an older workflow run is re-triggered
+            latest_ver = app.get_app_store_versions(filter: { platform: platform }).max_by { |v| Gem::Version.new(v.version_string) }
+            if latest_ver && Gem::Version.new(latest_ver.version_string) > target
+              UI.user_error!("Refusing to submit #{ENV['VERSION']}: newer version #{latest_ver.version_string} already exists")
+            end
+
+            # Cancel any superseded in-progress review (including one already CANCELING) and wait for COMPLETE
+            states = Spaceship::ConnectAPI::ReviewSubmission::ReviewSubmissionState
+            active = [states::WAITING_FOR_REVIEW, states::IN_REVIEW, states::UNRESOLVED_ISSUES, states::CANCELING].join(",")
+            app.get_review_submissions(filter: { platform: platform, state: active }).each do |sub|
+              next unless sub.state == states::CANCELING || sub.includes_app_store_version?
+              unless sub.state == states::CANCELING
+                UI.message("Cancelling superseded review submission #{sub.id} (#{sub.state})...")
+                sub.cancel_submission
+              end
+              loop do
+                current = Spaceship::ConnectAPI::ReviewSubmission.get(review_submission_id: sub.id)
+                break if current.state == states::COMPLETE
+                UI.message("Waiting for review submission #{sub.id} cancellation (#{current.state})...")
+                sleep(15)
+              end
+            end
+
+            # Clear any leftover READY_FOR_REVIEW draft version item (e.g. if an earlier run was cancelled mid-submit)
+            if (draft = app.get_ready_review_submission(platform: platform))
+              Spaceship::ConnectAPI::ReviewSubmissionItem.all(review_submission_id: draft.id, includes: "appStoreVersion").each do |item|
+                next unless item.app_store_version && item.state != "REMOVED"
+                UI.message("Removing stale draft review submission item #{item.id}...")
+                Spaceship::ConnectAPI.tunes_request_client.delete("v1/reviewSubmissionItems/#{item.id}")
+                loop do
+                  ver = Spaceship::ConnectAPI::AppStoreVersion.get(app_store_version_id: item.app_store_version.id)
+                  break unless ver.app_version_state == Spaceship::ConnectAPI::AppStoreVersion::AppVersionState::READY_FOR_REVIEW
+                  sleep(5)
+                end
+              end
+            end
+
+            deliver(
+              api_key_path: key,
+              app_identifier: "com.ultralytics.iDetection",
+              platform: ENV["PLATFORM"],
+              app_version: ENV["VERSION"],
+              build_number: build.version,
+              metadata_path: File.join(ENV["RUNNER_TEMP"], "metadata"),
+              skip_binary_upload: true,
+              skip_screenshots: true,
+              run_precheck_before_submit: false,
+              submit_for_review: true,
+              automatic_release: true,
+              force: true
+            )
+          end
+          EOF
+          cd "$RUNNER_TEMP" && fastlane submit
+
+  notify:
+    needs: [release, testflight, notes, app-store]
+    if: always() && (needs.release.outputs.new_version == 'true' || failure()) && github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Get release title
+        id: release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.release.outputs.current_tag }}
+        run: |
+          TITLE=$(gh release view "$TAG" --json name -q .name 2>/dev/null | tr -d '\n\r"\\') || TITLE=""
+          TITLE=$(printf '%s' "$TITLE" | sed -E "s@#([0-9]+)@<https://github.com/$GH_REPO/pull/\1|#\1>@g")
+          echo "title=$TITLE" >> "$GITHUB_OUTPUT"
+      - name: Notify Success
+        if: needs.release.result == 'success' && needs.testflight.result == 'success' && needs.notes.result == 'success' && needs.app-store.result == 'success' && github.event_name == 'push'
+        uses: slackapi/slack-github-action@v4.1.0
+        with:
+          webhook-type: incoming-webhook
+          webhook: ${{ secrets.SLACK_WEBHOOK_URL_HUBWEB }}
+          payload: |
+            text: "<!subteam^S07NKMNECKH> *${{ github.workflow }}* ✅ `${{ github.repository }}` ${{ steps.release.outputs.title || needs.release.outputs.current_tag }}  <https://github.com/${{ github.repository }}/releases/tag/${{ needs.release.outputs.current_tag }}|*Release*>  ·  <https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}|*Run*>"
+      - name: Notify Failure
+        if: needs.release.result == 'failure' || needs.testflight.result == 'failure' || needs.notes.result == 'failure' || needs.app-store.result == 'failure'
+        uses: slackapi/slack-github-action@v4.1.0
+        with:
+          webhook-type: incoming-webhook
+          webhook: ${{ secrets.SLACK_WEBHOOK_URL_HUBWEB }}
+          payload: |
+            text: "<!subteam^S07NKMNECKH> *${{ github.workflow }}* ❌ `${{ github.repository }}` ${{ needs.release.outputs.current_tag }}  <https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}|*Run*>"

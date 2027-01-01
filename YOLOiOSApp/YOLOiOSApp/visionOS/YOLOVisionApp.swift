@@ -215,7 +215,8 @@
           } label: {
             Label(
               controller.source == .window ? "Stop" : "Window",
-              systemImage: controller.source == .window ? "rectangle.inset.filled" : "macwindow.on.rectangle"
+              systemImage: controller.source == .window
+                ? "rectangle.inset.filled" : "macwindow.on.rectangle"
             )
           }
           .buttonStyle(.borderless)
@@ -255,7 +256,8 @@
         .popover(isPresented: $showThresholds) {
           VStack(alignment: .leading, spacing: 14) {
             Text("Inference & 3D Controls").font(.headline)
-            sliderRow("Confidence", value: $controller.confidence, range: 0.05...0.95, format: "%.2f")
+            sliderRow(
+              "Confidence", value: $controller.confidence, range: 0.05...0.95, format: "%.2f")
             sliderRow("IoU", value: $controller.iou, range: 0.05...0.95, format: "%.2f")
             sliderRow(
               "Max Items",
@@ -264,7 +266,8 @@
                 set: { controller.maxItems = Int($0.rounded()) }
               ), range: 1...100, format: "%.0f")
             if controller.currentYOLOTask == .depth {
-              sliderRow("3D Relief", value: $controller.reliefDepth, range: 0.04...0.24, format: "%.2fm")
+              sliderRow(
+                "3D Relief", value: $controller.reliefDepth, range: 0.04...0.24, format: "%.2fm")
             }
             Button("Reset 3D Angle") { controller.resetViewToken += 1 }
               .buttonStyle(.bordered)
@@ -322,7 +325,8 @@
             }
             Spacer()
             Button {
-              openURL(URL(string: "https://docs.ultralytics.com/platform/train/models#export-model")!)
+              openURL(
+                URL(string: "https://docs.ultralytics.com/platform/train/models#export-model")!)
             } label: {
               Image(systemName: "questionmark.circle")
             }
@@ -339,7 +343,9 @@
                     .opacity(entry.identifier == controller.currentModelIdentifier ? 1 : 0)
                   VStack(alignment: .leading) {
                     Text(entry.displayName)
-                    if let task = appTasks.first(where: { String(describing: $0.yoloTask) == entry.task })?.name {
+                    if let task = appTasks.first(where: {
+                      String(describing: $0.yoloTask) == entry.task
+                    })?.name {
                       Text(task).font(.caption).foregroundStyle(.secondary)
                     }
                   }
@@ -371,7 +377,8 @@
                 let size = String(entry.displayName.split(separator: "-")[0].suffix(1))
                 let selected = entry.identifier == controller.currentModelIdentifier
                 let downloaded =
-                  entry.isLocalBundle || ModelCacheManager.shared.isModelDownloaded(key: entry.identifier)
+                  entry.isLocalBundle
+                  || ModelCacheManager.shared.isModelDownloaded(key: entry.identifier)
                 Button(size) {
                   onDismiss()
                   controller.loadModel(entry: entry, forTask: task.name)
@@ -498,7 +505,8 @@
     }
 
     func selectCustomModel(_ entry: ModelEntry) {
-      guard let task = appTasks.first(where: { String(describing: $0.yoloTask) == entry.task })?.name
+      guard
+        let task = appTasks.first(where: { String(describing: $0.yoloTask) == entry.task })?.name
       else { return }
       loadModel(entry: entry, forTask: task)
     }
@@ -579,7 +587,8 @@
       if success, let predictor {
         activePredictor = predictor
         currentTask = taskName
-        currentModelName = entry.installedURL == nil ? processString(entry.displayName) : entry.displayName
+        currentModelName =
+          entry.installedURL == nil ? processString(entry.displayName) : entry.displayName
         currentModelIdentifier = entry.identifier
         UserDefaults.standard.set(taskName, forKey: "selectedTask")
         UserDefaults.standard.set(
@@ -682,7 +691,8 @@
     func handleDrop(_ providers: [NSItemProvider]) -> Bool {
       guard let provider = providers.first else { return false }
       if provider.hasItemConformingToTypeIdentifier(UTType.movie.identifier) {
-        provider.loadFileRepresentation(forTypeIdentifier: UTType.movie.identifier) { [weak self] url, _ in
+        provider.loadFileRepresentation(forTypeIdentifier: UTType.movie.identifier) {
+          [weak self] url, _ in
           guard let url else { return }
           let copy = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString).appendingPathExtension(url.pathExtension)
@@ -692,7 +702,8 @@
         return true
       }
       if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
-        provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { [weak self] data, _ in
+        provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) {
+          [weak self] data, _ in
           guard let data, let image = UIImage(data: data) else { return }
           Task { @MainActor in
             self?.stopLiveStreams()
@@ -816,7 +827,8 @@
     private func setStaticImage(_ uiImage: UIImage) {
       let ci: CIImage
       if let cgImage = uiImage.cgImage {
-        ci = CIImage(cgImage: cgImage).oriented(CGImagePropertyOrientation(uiImage.imageOrientation))
+        ci = CIImage(cgImage: cgImage).oriented(
+          CGImagePropertyOrientation(uiImage.imageOrientation))
       } else if let converted = CIImage(image: uiImage) {
         ci = converted
       } else {
@@ -967,7 +979,9 @@
         onError("Window capture cancelled.")
       }
 
-      func contentSharingPicker(_: SCContentSharingPicker, didUpdateWith filter: SCContentFilter, for _: SCStream?) {
+      func contentSharingPicker(
+        _: SCContentSharingPicker, didUpdateWith filter: SCContentFilter, for _: SCStream?
+      ) {
         let stream = SCStream(filter: filter, configuration: SCStreamConfiguration(), delegate: nil)
         self.stream = stream
         do {
@@ -986,8 +1000,12 @@
         onError("Window capture failed: \(error.localizedDescription)")
       }
 
-      func stream(_: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
-        guard type == .screen, let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+      func stream(
+        _: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType
+      ) {
+        guard type == .screen, let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else {
+          return
+        }
         onFrame(buffer)
       }
     }

@@ -30,10 +30,10 @@ The YOLO Swift Package provides an easy way to integrate Core ML- and Core AI-ex
 
 ## 📋 Requirements
 
-| Platform | Minimum Version | Notes                                                   |
-| -------- | --------------- | ------------------------------------------------------- |
-| iOS      | 13.0+           | iPhone, iPad, and Mac (via Mac Catalyst)                |
-| visionOS | 1.0+            | Inference, Core ML, and Core AI (27.0+); no `YOLOView`  |
+| Platform | Minimum Version | Notes                                                  |
+| -------- | --------------- | ------------------------------------------------------ |
+| iOS      | 13.0+           | iPhone, iPad, and Mac (via Mac Catalyst)               |
+| visionOS | 1.0+            | Inference, Core ML, and Core AI (27.0+); no `YOLOView` |
 
 - **Swift 5.10+**: Required for modern language features.
 - **Xcode 15.3+**: Required for Swift 5.10 (the package's `swift-tools-version`) and the modern [Swift Concurrency](https://developer.apple.com/documentation/swift/concurrency) APIs. Download from the [Apple Developer site](https://developer.apple.com/xcode/). Xcode 26 or later is recommended on recent macOS versions.

@@ -193,7 +193,8 @@
       }
 
       // Skip rebuilding 3D overlays if the inference output and selection haven't changed.
-      let key = renderKey(for: result, task: task, selectedIndex: selectedIndex, stageSize: stageSize)
+      let key = renderKey(
+        for: result, task: task, selectedIndex: selectedIndex, stageSize: stageSize)
       guard key != lastRenderKey else { return }
       lastRenderKey = key
       clearOverlays()
@@ -227,7 +228,9 @@
     }
 
     private func fittedSize(for size: CGSize) -> SIMD2<Float> {
-      guard size.width > 0, size.height > 0 else { return [Self.stageMaxWidth, Self.stageMaxHeight] }
+      guard size.width > 0, size.height > 0 else {
+        return [Self.stageMaxWidth, Self.stageMaxHeight]
+      }
       let aspect = Float(size.width / size.height)
       if aspect >= Self.stageMaxWidth / Self.stageMaxHeight {
         return [Self.stageMaxWidth, Self.stageMaxWidth / aspect]
@@ -284,11 +287,18 @@
         descriptor.indexCapacity = (cols - 1) * (rows - 1) * 6
         descriptor.indexType = .uint32
         descriptor.vertexAttributes = [
-          .init(semantic: .position, format: .float3, offset: MemoryLayout<ReliefVertex>.offset(of: \.position)!),
-          .init(semantic: .normal, format: .float3, offset: MemoryLayout<ReliefVertex>.offset(of: \.normal)!),
-          .init(semantic: .uv0, format: .float2, offset: MemoryLayout<ReliefVertex>.offset(of: \.uv)!),
+          .init(
+            semantic: .position, format: .float3,
+            offset: MemoryLayout<ReliefVertex>.offset(of: \.position)!),
+          .init(
+            semantic: .normal, format: .float3,
+            offset: MemoryLayout<ReliefVertex>.offset(of: \.normal)!),
+          .init(
+            semantic: .uv0, format: .float2, offset: MemoryLayout<ReliefVertex>.offset(of: \.uv)!),
         ]
-        descriptor.vertexLayouts = [.init(bufferIndex: 0, bufferStride: MemoryLayout<ReliefVertex>.stride)]
+        descriptor.vertexLayouts = [
+          .init(bufferIndex: 0, bufferStride: MemoryLayout<ReliefVertex>.stride)
+        ]
         guard let created = try? LowLevelMesh(descriptor: descriptor) else { return }
         created.withUnsafeMutableIndices { raw in
           let idx = raw.bindMemory(to: UInt32.self)
@@ -299,8 +309,12 @@
               let tr = tl + 1
               let bl = tl + UInt32(cols)
               let br = bl + 1
-              idx[k] = tl; idx[k + 1] = bl; idx[k + 2] = tr
-              idx[k + 3] = tr; idx[k + 4] = bl; idx[k + 5] = br
+              idx[k] = tl
+              idx[k + 1] = bl
+              idx[k + 2] = tr
+              idx[k + 3] = tr
+              idx[k + 4] = bl
+              idx[k + 5] = br
               k += 6
             }
           }
@@ -528,7 +542,8 @@
       var material = UnlitMaterial(color: color)
       if opacity < 0.99 { material.blending = .transparent(opacity: .init(floatLiteral: opacity)) }
       let bar = ModelEntity(
-        mesh: .generateBox(width: radius * 2, height: length, depth: radius * 2, cornerRadius: radius * 0.4),
+        mesh: .generateBox(
+          width: radius * 2, height: length, depth: radius * 2, cornerRadius: radius * 0.4),
         materials: [material])
       bar.position = (a + b) * 0.5
       let dir = delta / length
@@ -594,7 +609,10 @@
         in: Capsule()
       )
       .foregroundStyle(isSelected ? Color(uiColor: color.textColor) : .white)
-      .overlay(Capsule().strokeBorder(Color(uiColor: color.color).opacity(0.9), lineWidth: isSelected ? 2 : 1))
+      .overlay(
+        Capsule().strokeBorder(
+          Color(uiColor: color.color).opacity(0.9), lineWidth: isSelected ? 2 : 1)
+      )
       .opacity(dimmed ? 0.35 : 1.0)
       .hoverEffect()
     }

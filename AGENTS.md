@@ -34,6 +34,7 @@ xcodebuild -scheme UltralyticsYOLO -sdk iphonesimulator -derivedDataPath Build/ 
 ```
 
 The Mac and visionOS apps are the same target built for Mac Catalyst and visionOS:
+
 - Mac: `xcodebuild -project YOLOiOSApp/YOLOiOSApp.xcodeproj -scheme YOLOiOSApp -destination "platform=macOS,variant=Mac Catalyst" build`
 - visionOS: `xcodebuild -project YOLOiOSApp/YOLOiOSApp.xcodeproj -scheme YOLOiOSApp -destination "generic/platform=visionOS" CODE_SIGNING_ALLOWED=NO build`
 

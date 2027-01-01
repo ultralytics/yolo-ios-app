@@ -49,8 +49,10 @@ public final class DepthEstimator: BasePredictor, @unchecked Sendable {
       orig_shape: inputSize, boxes: [], depthMap: depthMap, speed: 0, names: labels)
     result.speed = finishTiming(notify: false)
     applyTimingBreakdown(&result)
-    result.annotatedImage = drawYOLOSemanticSegmentation(
-      ciImage: image, semanticMask: depthMap?.image, opacity: 0.6)
+    result.annotatedImage =
+      drawsAnnotations
+      ? drawYOLOSemanticSegmentation(ciImage: image, semanticMask: depthMap?.image, opacity: 0.6)
+      : nil
     if capturesOriginalImage {
       result.originalImage = UIImage(ciImage: image)
     }
@@ -116,6 +118,8 @@ public final class DepthEstimator: BasePredictor, @unchecked Sendable {
     vDSP_svdiv(&one, scratch, step, &disparities, 1, vDSP_Length(disparities.count))
     vDSP.sort(&disparities, sortOrder: .ascending)
     let last = Float(disparities.count - 1)
+    let low = disparities[Int((0.02 * last).rounded())]
+    let high = disparities[Int((0.98 * last).rounded())]
     return DepthMap(
       values: values,
       width: width,
@@ -124,8 +128,9 @@ public final class DepthEstimator: BasePredictor, @unchecked Sendable {
       maxDepth: maxDepth,
       image: colorizeDepth(
         values, valid: &positiveValues, index: &scratch, width: width, height: height,
-        low: disparities[Int((0.02 * last).rounded())],
-        high: disparities[Int((0.98 * last).rounded())])
+        low: low, high: high),
+      lowDisparity: low,
+      highDisparity: high
     )
   }
 

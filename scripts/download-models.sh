@@ -2,16 +2,22 @@
 # Ultralytics 🚀 AGPL-3.0 License - https://ultralytics.com/license
 
 # Script to download and prepare YOLO model files for the package tests and the app bundle
-# Run from repository root: $ bash scripts/download-models.sh
+# Run from repository root: $ bash scripts/download-models.sh [mlpackage|aimodel] [app_dir]
 
 set -e # Exit immediately if a command fails
 
 BASE_URL="https://github.com/ultralytics/yolo-ios-app/releases/download/v8.3.0"
+FORMAT="${1:-mlpackage}"
+MARKER=$([ "$FORMAT" = "aimodel" ] && echo "metadata.json" || echo "Manifest.json")
 
 # Get absolute paths
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-OUTPUT_DIR="$SCRIPT_DIR/../Tests/YOLOTests/Resources"
-APP_DIR="$SCRIPT_DIR/../YOLOiOSApp"
+if [ "$FORMAT" = "mlpackage" ]; then
+  OUTPUT_DIR="$SCRIPT_DIR/../Tests/YOLOTests/Resources"
+else
+  OUTPUT_DIR="$SCRIPT_DIR/../Build/CoreAIModels"
+fi
+APP_DIR="${2:-$SCRIPT_DIR/../YOLOiOSApp}"
 
 # Model to directory mapping
 MODELS=(
@@ -31,9 +37,9 @@ process_model() {
   local model_info=$1
   local model_name="${model_info%:*}"
   local app_dir="${model_info#*:}"
-  local model_path="$OUTPUT_DIR/$model_name.mlpackage"
-  local zip_path="$OUTPUT_DIR/$model_name.mlpackage.zip"
-  local app_model_path="$APP_DIR/$app_dir/$model_name.mlpackage"
+  local model_path="$OUTPUT_DIR/$model_name.$FORMAT"
+  local zip_path="$OUTPUT_DIR/$model_name.$FORMAT.zip"
+  local app_model_path="$APP_DIR/$app_dir/$model_name.$FORMAT"
 
   # Download and extract if not present
   if [[ ! -d "$model_path" ]]; then
@@ -42,10 +48,10 @@ process_model() {
 
     # Download the model: -f fails on HTTP errors, --retry covers transient network/server failures,
     # and unzip -t catches truncated or corrupt archives before extraction
-    echo "Downloading $model_name..."
+    echo "Downloading $model_name ($FORMAT)..."
     local attempt
     for attempt in 1 2 3; do
-      if curl -fL --retry 3 --connect-timeout 15 "$BASE_URL/$model_name.mlpackage.zip" -o "$zip_path" --progress-bar \
+      if curl -fL --retry 3 --connect-timeout 15 "$BASE_URL/$model_name.$FORMAT.zip" -o "$zip_path" --progress-bar \
         && unzip -tqq "$zip_path" > /dev/null; then
         break
       fi
@@ -70,9 +76,9 @@ process_model() {
     rm -rf "$tmp_dir/__MACOSX" 2> /dev/null || true
     find "$tmp_dir" -name "*.DS_Store" -delete 2> /dev/null || true
 
-    # Handle nested directory: zip may contain model_name.mlpackage/ folder
-    if [ -d "$tmp_dir/$model_name.mlpackage" ]; then
-      mv "$tmp_dir/$model_name.mlpackage" "$model_path"
+    # Handle nested directory: zip may contain model_name.<format>/ folder
+    if [ -d "$tmp_dir/$model_name.$FORMAT" ]; then
+      mv "$tmp_dir/$model_name.$FORMAT" "$model_path"
     else
       mv "$tmp_dir" "$model_path"
     fi
@@ -81,9 +87,9 @@ process_model() {
     rm -rf "$tmp_dir" "$zip_path"
 
     # Verify extraction; remove the bad directory so a re-run re-downloads instead of skipping it
-    if [[ ! -f "$model_path/Manifest.json" ]]; then
+    if [[ ! -f "$model_path/$MARKER" ]]; then
       rm -rf "$model_path"
-      echo "❌ Model $model_name is incomplete (missing Manifest.json)"
+      echo "❌ Model $model_name is incomplete (missing $MARKER)"
       exit 1
     fi
     echo "✅ Model $model_name ready"

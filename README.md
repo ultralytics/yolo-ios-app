@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-# 🚀 Ultralytics YOLO for iOS: App and Swift Package
+# 🚀 Ultralytics YOLO for Apple Platforms: iOS, macOS & visionOS App and Swift Package
 
 [![Ultralytics Actions](https://github.com/ultralytics/yolo-ios-app/actions/workflows/format.yml/badge.svg)](https://github.com/ultralytics/yolo-ios-app/actions/workflows/format.yml)
 [![CI](https://github.com/ultralytics/yolo-ios-app/actions/workflows/ci.yml/badge.svg)](https://github.com/ultralytics/yolo-ios-app/actions/workflows/ci.yml)
@@ -12,7 +12,7 @@
 [![Ultralytics Forums](https://img.shields.io/discourse/users?server=https%3A%2F%2Fcommunity.ultralytics.com&logo=discourse&label=Forums&color=blue)](https://community.ultralytics.com)
 [![Ultralytics Reddit](https://img.shields.io/reddit/subreddit-subscribers/ultralytics?style=flat&logo=reddit&logoColor=white&label=Reddit&color=blue)](https://reddit.com/r/ultralytics)
 
-[Ultralytics YOLO](https://github.com/ultralytics/ultralytics) for iOS provides on-device [real-time inference](https://www.ultralytics.com/glossary/real-time-inference) for [object detection](https://www.ultralytics.com/glossary/object-detection), instance segmentation, semantic segmentation, depth estimation, classification, pose estimation, and oriented bounding box detection. The SDK supports both [YOLO11](https://docs.ultralytics.com/models/yolo11) (with Core ML NMS) and [YOLO26 models](https://platform.ultralytics.com/ultralytics/yolo26) (shipped with `nms=False` for NMS-free inference). Download the app from the [App Store](https://apps.apple.com/app/ultralytics-yolo/id1452689527), or integrate the Swift package into your own applications.
+[Ultralytics YOLO](https://github.com/ultralytics/ultralytics) for iOS, iPadOS, macOS, and visionOS provides on-device [real-time inference](https://www.ultralytics.com/glossary/real-time-inference) for [object detection](https://www.ultralytics.com/glossary/object-detection), instance segmentation, semantic segmentation, depth estimation, classification, pose estimation, and oriented bounding box detection. The SDK supports both [YOLO11](https://docs.ultralytics.com/models/yolo11) (with Core ML NMS) and [YOLO26 models](https://platform.ultralytics.com/ultralytics/yolo26) (shipped with `nms=False` for NMS-free inference). Download the universal app for iPhone, iPad, Mac, and Apple Vision Pro from the [App Store](https://apps.apple.com/app/ultralytics-yolo/id1452689527), or integrate the Swift package into your own applications.
 
 <div align="center">
   <br>
@@ -28,34 +28,35 @@
 
 ## ✨ Features
 
-- Swift and Core ML throughout, running on the Apple Neural Engine
-- Opt-in Apple Core AI (`.aimodel`) models on iOS 27 and later devices; Core ML (`.mlpackage`) remains the default
+- Swift, Core ML, and Apple Core AI running on the Apple Neural Engine across iPhone, iPad, Mac, and Apple Vision Pro
+- Opt-in Apple Core AI (`.aimodel`) models on iOS 27+ and macOS 27+ devices (Core ML `.mlpackage` remains the default); native Core AI on visionOS 27+ devices
+- Spatial volumetric 3D depth relief and Z-layered detections, masks, OBBs, and pose skeletons on Apple Vision Pro
 - Camera-rate (~30 FPS) real-time inference on recent iPhones — see [docs/performance.md](docs/performance.md) for on-device profiling
 - Native UI following Apple interface guidelines
 - YOLO26 and YOLO11 models supported, including NMS-free and raw outputs
 - No third-party dependencies — pure Swift on Apple's first-party frameworks
 
-| Feature                               | iOS | Details                                       |
-| ------------------------------------- | --- | --------------------------------------------- |
-| Object Detection                      | ✅  | Bounding boxes, labels, and confidence scores |
-| Instance Segmentation                 | ✅  | Instance masks with boxes and classes         |
-| Semantic Segmentation                 | ✅  | Dense per-pixel class maps                    |
-| Depth Estimation                      | ✅  | Dense metric depth maps                       |
-| Image Classification                  | ✅  | Top class predictions and scores              |
-| Pose Estimation                       | ✅  | Keypoints with boxes and confidence scores    |
-| Oriented Bounding Box (OBB) Detection | ✅  | Rotated boxes and polygon corners             |
+| Feature                               | iOS / Mac | visionOS | Details                                       |
+| ------------------------------------- | --------- | -------- | --------------------------------------------- |
+| Object Detection                      | ✅        | ✅       | Bounding boxes, labels, and confidence scores |
+| Instance Segmentation                 | ✅        | ✅       | Instance masks with boxes and classes         |
+| Semantic Segmentation                 | ✅        | ✅       | Dense per-pixel class maps                    |
+| Depth Estimation                      | ✅        | ✅       | Dense metric depth maps (3D relief on Vision) |
+| Image Classification                  | ✅        | ✅       | Top class predictions and scores              |
+| Pose Estimation                       | ✅        | ✅       | Keypoints with boxes and confidence scores    |
+| Oriented Bounding Box (OBB) Detection | ✅        | ✅       | Rotated boxes and polygon corners             |
 
 ## 📂 Repository Content
 
 This repository contains two components for running YOLO models on Apple platforms ([Edge AI](https://www.ultralytics.com/glossary/edge-ai)):
 
-### [**Ultralytics YOLO iOS App (Main App)**](https://github.com/ultralytics/yolo-ios-app/tree/main/YOLOiOSApp)
+### [**Ultralytics YOLO App (iOS, macOS & visionOS)**](https://github.com/ultralytics/yolo-ios-app/tree/main/YOLOiOSApp)
 
-The primary iOS application allows easy real-time YOLO inference using your device's camera or image library. The shipped app bundles all seven official nano Core ML models, larger variants download on demand, and you can also test your custom [Core ML](https://developer.apple.com/documentation/coreml) or opt-in Core AI (`.aimodel`, iOS 27+ devices) models by adding them to the app project.
+The single multiplatform app target ships natively to iPhone, iPad, Mac (Mac Catalyst), and Apple Vision Pro (visionOS 27+, RealityKit volumetric 3D stage). It bundles all seven official nano models (Core ML on iOS/Mac, Core AI on visionOS 27+ devices), downloads larger variants on demand, and imports custom [Core ML](https://developer.apple.com/documentation/coreml) or Core AI (`.aimodel`) models from Ultralytics Platform.
 
 ### [**Swift Package (YOLO Library)**](https://github.com/ultralytics/yolo-ios-app/tree/main/Sources/UltralyticsYOLO)
 
-A lightweight [Swift](https://developer.apple.com/swift/) package designed for iOS, iPadOS and Mac (through [Mac Catalyst](https://developer.apple.com/mac-catalyst/)). It handles model loading, inference, and postprocessing for YOLO models like YOLO26 in your own applications, with a few lines of [SwiftUI](https://developer.apple.com/xcode/swiftui/):
+A lightweight [Swift](https://developer.apple.com/swift/) package designed for iOS, iPadOS, Mac (through [Mac Catalyst](https://developer.apple.com/mac-catalyst/)), and visionOS. It handles model loading, inference, and postprocessing for YOLO models like YOLO26 in your own applications, with a few lines of [SwiftUI](https://developer.apple.com/xcode/swiftui/):
 
 ```swift
 // Perform inference on a UIImage
@@ -188,7 +189,7 @@ Ready to integrate YOLO into your own project? Explore the Swift Package and exa
 Add the `UltralyticsYOLO` package to your app with Swift Package Manager:
 
 ```swift
-.package(url: "https://github.com/ultralytics/yolo-ios-app.git", from: "8.9.28")
+.package(url: "https://github.com/ultralytics/yolo-ios-app.git", from: "8.9.29")
 ```
 
 CocoaPods is not supported: 8.9.24 is the last release on CocoaPods trunk, and the `v8.9.25` tag is the last with a

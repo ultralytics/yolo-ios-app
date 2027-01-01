@@ -36,27 +36,41 @@ let posePalette: [UIColor] = [
 let limbColorIndices = [0, 0, 0, 0, 7, 7, 7, 9, 9, 9, 9, 9, 16, 16, 16, 16, 16, 16, 16]
 let kptColorIndices = [16, 16, 16, 16, 16, 9, 9, 9, 9, 9, 9, 0, 0, 0, 0, 0, 0]
 
-let skeleton = [
-  [16, 14],
-  [14, 12],
-  [17, 15],
-  [15, 13],
-  [12, 13],
-  [6, 12],
-  [7, 13],
-  [6, 7],
-  [6, 8],
-  [7, 9],
-  [8, 10],
-  [9, 11],
-  [2, 3],
-  [1, 2],
-  [1, 3],
-  [2, 4],
-  [3, 5],
-  [4, 6],
-  [5, 7],
-]
+extension Keypoints {
+  /// 1-indexed COCO-17 limb connections shared by 2D and spatial pose renderers.
+  public static let skeleton = [
+    [16, 14],
+    [14, 12],
+    [17, 15],
+    [15, 13],
+    [12, 13],
+    [6, 12],
+    [7, 13],
+    [6, 7],
+    [6, 8],
+    [7, 9],
+    [8, 10],
+    [9, 11],
+    [2, 3],
+    [1, 2],
+    [1, 3],
+    [2, 4],
+    [3, 5],
+    [4, 6],
+    [5, 7],
+  ]
+
+  /// Color for keypoint `index` (uses the COCO-17 pose palette when `count == 17`).
+  public static func keypointColor(at index: Int, count: Int) -> UIColor {
+    count == kptColorIndices.count && index < kptColorIndices.count
+      ? posePalette[kptColorIndices[index]] : ultralyticsColors[index % ultralyticsColors.count]
+  }
+
+  /// Color for limb `index` in `Keypoints.skeleton`.
+  public static func limbColor(at index: Int) -> UIColor {
+    posePalette[limbColorIndices[index]]
+  }
+}
 
 /// A class color with its label text color and mask pixel, derived once per palette entry or model color.
 public struct ClassColor: @unchecked Sendable {
@@ -115,9 +129,8 @@ private func renderWithBackground(
   targetSize: CGSize? = nil,
   _ body: (CGContext, CGSize) -> Void
 ) -> UIImage? {
-  let context = CIContext(options: nil)
   let extent = ciImage.extent
-  guard let cgImage = context.createCGImage(ciImage, from: extent) else {
+  guard let cgImage = BasePredictor.ciContext.createCGImage(ciImage, from: extent) else {
     YOLOLog.error("Failed to create CGImage from CIImage")
     return nil
   }
@@ -572,9 +585,7 @@ func drawSinglePersonKeypoints(
       points[i] = (point, conf)
 
       // COCO-17 keypoints use the pose palette; any other layout cycles the class palette
-      let color =
-        numKeypoints == 17
-        ? posePalette[kptColorIndices[i]] : ultralyticsColors[i % ultralyticsColors.count]
+      let color = Keypoints.keypointColor(at: i, count: numKeypoints)
       drawCircle(on: layer, at: point, radius: radius, color: color)
     }
   }
@@ -583,7 +594,7 @@ func drawSinglePersonKeypoints(
     // Only draw skeleton if we have the standard 17 keypoints
     // For other keypoint counts, skeleton connectivity would need model-specific configuration
     if numKeypoints == 17 {
-      for (index, bone) in skeleton.enumerated() {
+      for (index, bone) in Keypoints.skeleton.enumerated() {
         let (startIdx, endIdx) = (bone[0] - 1, bone[1] - 1)
 
         guard startIdx < points.count, endIdx < points.count else {
@@ -598,7 +609,7 @@ func drawSinglePersonKeypoints(
 
         if startConf >= confThreshold && endConf >= confThreshold {
           drawLine(
-            on: layer, from: startPoint, to: endPoint, color: posePalette[limbColorIndices[index]],
+            on: layer, from: startPoint, to: endPoint, color: Keypoints.limbColor(at: index),
             lineWidth: lineWidth)
         }
       }

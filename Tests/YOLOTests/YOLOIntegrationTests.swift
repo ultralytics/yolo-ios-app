@@ -229,13 +229,13 @@ class YOLOIntegrationTests: XCTestCase {
     // Test data structures specific to each task type
 
     // Test pose-specific data
-    XCTAssertEqual(skeleton.count, 19)  // Number of bones in human skeleton
+    XCTAssertEqual(Keypoints.skeleton.count, 19)  // Number of bones in human skeleton
     XCTAssertEqual(limbColorIndices.count, 19)
     XCTAssertEqual(kptColorIndices.count, 17)  // Number of keypoints
     XCTAssertEqual(posePalette.count, 20)
 
     // Verify skeleton connections are valid indices
-    for bone in skeleton {
+    for bone in Keypoints.skeleton {
       XCTAssertEqual(bone.count, 2)
       XCTAssertGreaterThan(bone[0], 0)
       XCTAssertLessThanOrEqual(bone[0], 17)

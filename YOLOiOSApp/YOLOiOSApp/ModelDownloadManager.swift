@@ -43,6 +43,10 @@ struct MobileModelImport: Decodable {
   let downloadUrl: URL
   let expiresAt: String
 
+  var confirmMessage: String {
+    "\(taskName(for: task) ?? task) · \(ByteCountFormatter.string(fromByteCount: size, countStyle: .file))\nDownload for offline use?"
+  }
+
   var entry: ModelEntry {
     ModelEntry(
       displayName: name, identifier: exportId, isLocalBundle: false, remoteURL: nil,
@@ -60,7 +64,7 @@ struct MobileModelImport: Decodable {
       throw NSError(
         domain: "ModelImport", code: 0,
         userInfo: [
-          NSLocalizedDescriptionKey: "Scan a model QR code from Ultralytics Platform."
+          NSLocalizedDescriptionKey: "Use a model link or QR code from Ultralytics Platform."
         ])
     }
     var request = URLRequest(
@@ -78,7 +82,7 @@ struct MobileModelImport: Decodable {
         domain: "ModelImport", code: 1,
         userInfo: [
           NSLocalizedDescriptionKey:
-            "Import link expired or unavailable. Create a new QR code in Platform."
+            "Import link expired or unavailable. Create a new link or QR code in Platform."
         ])
     }
     let model = try JSONDecoder().decode(Self.self, from: data)
@@ -88,7 +92,7 @@ struct MobileModelImport: Decodable {
       ["coreml", "coreai"].contains(model.format),
       model.filename
         == "\(model.exportId).\(model.format == "coreai" ? "aimodel.zip" : "mlpackage.zip")",
-      appTasks.contains(where: { String(describing: $0.yoloTask) == model.task }),
+      taskName(for: model.task) != nil,
       model.downloadUrl.scheme == "https", model.size > 0,
       dateFormatter.date(from: model.expiresAt).map({ $0 > Date() }) == true
     else {
@@ -96,7 +100,7 @@ struct MobileModelImport: Decodable {
         domain: "ModelImport", code: 1,
         userInfo: [
           NSLocalizedDescriptionKey:
-            "This model is unavailable or incompatible. Create a new QR code in Platform."
+            "This model is unavailable or incompatible. Create a new link or QR code in Platform."
         ])
     }
     if model.format == "coreai" && !BasePredictor.isCoreAIAvailable {
@@ -104,7 +108,7 @@ struct MobileModelImport: Decodable {
         domain: "ModelImport", code: 2,
         userInfo: [
           NSLocalizedDescriptionKey:
-            "This model requires Core AI on iOS 27 or later. Export Core ML for this device."
+            "This model requires Core AI on iOS 27 or visionOS 27 and later. Export Core ML for this device."
         ])
     }
     return model
@@ -146,6 +150,34 @@ class ModelCacheManager {
     UserDefaults.standard.set(
       try JSONEncoder().encode(customModels.filter { $0.identifier != entry.identifier }),
       forKey: "customModels")
+  }
+
+  /// Downloads and registers a custom Platform model, invoking `completion` on the main queue.
+  func installCustomModel(
+    _ model: MobileModelImport, completion: @escaping (Result<ModelEntry, Error>) -> Void
+  ) {
+    ModelDownloadManager.shared.startDownload(
+      url: model.downloadUrl, fileName: "\(model.exportId).zip", key: model.exportId,
+      modelImport: model
+    ) { success, _ in
+      DispatchQueue.main.async {
+        guard success else {
+          completion(
+            .failure(
+              NSError(
+                domain: "ModelImport", code: 3,
+                userInfo: [
+                  NSLocalizedDescriptionKey:
+                    "Download failed. Check your connection and try a new link or QR code."
+                ])))
+          return
+        }
+        do {
+          try self.saveCustomModel(model.entry)
+          completion(.success(model.entry))
+        } catch { completion(.failure(error)) }
+      }
+    }
   }
 
   func loadModel(

@@ -48,8 +48,9 @@ public final class ObbDetector: BasePredictor, @unchecked Sendable {
     markInferenceEnd()
     let obbResults = buildResults(from: prediction)
     let speed = finishTiming(notify: false)  // before drawing: annotation is excluded from timings
-    let annotatedImage = drawOBBsOnCIImage(
-      ciImage: image, obbDetections: obbResults, colors: colors)
+    let annotatedImage =
+      drawsAnnotations
+      ? drawOBBsOnCIImage(ciImage: image, obbDetections: obbResults, colors: colors) : nil
     var result = YOLOResult(
       orig_shape: inputSize, boxes: [], obb: obbResults,
       annotatedImage: annotatedImage,

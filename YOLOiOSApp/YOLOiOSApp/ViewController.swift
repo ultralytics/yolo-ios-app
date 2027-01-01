@@ -18,16 +18,6 @@ import CoreMedia
 import UIKit
 import UltralyticsYOLO
 
-let appTasks: [(name: String, shortName: String, folder: String, yoloTask: YOLOTask)] = [
-  ("Detect", "Det", "Models/Detect", .detect),
-  ("Segment", "Seg", "Models/Segment", .segment),
-  ("Semantic", "Sem", "Models/Semantic", .semantic),
-  ("Depth", "Depth", "Models/Depth", .depth),
-  ("Classify", "Cls", "Models/Classify", .classify),
-  ("Pose", "Pose", "Models/Pose", .pose),
-  ("OBB", "OBB", "Models/OBB", .obb),
-]
-
 /// The main view controller for the YOLO iOS application, handling model selection and visualization.
 class ViewController: UIViewController, YOLOViewDelegate {
 
@@ -118,8 +108,6 @@ class ViewController: UIViewController, YOLOViewDelegate {
     }
   }
 
-  private var modelsForTask: [String: [String]] = [:]
-
   var currentModels: [ModelEntry] = []
 
   var currentTask: String = ""
@@ -135,8 +123,6 @@ class ViewController: UIViewController, YOLOViewDelegate {
 
     // Optional external display setup — dormant unless a monitor/TV is connected. See ExternalDisplay/ for details.
     setupExternalDisplayNotifications()
-
-    appTasks.forEach { modelsForTask[$0.name] = getModelFiles(in: $0.folder) }
 
     setupModelActions()
 
@@ -158,7 +144,6 @@ class ViewController: UIViewController, YOLOViewDelegate {
         preferredModelExtension != remoteModelExtension
       else { return }
       remoteModelExtension = preferredModelExtension
-      appTasks.forEach { self.modelsForTask[$0.name] = self.getModelFiles(in: $0.folder) }
       if self.currentModels.first(where: { $0.identifier == self.currentModelIdentifier })?
         .installedURL != nil
       {
@@ -253,31 +238,12 @@ class ViewController: UIViewController, YOLOViewDelegate {
     view.overrideUserInterfaceStyle = .dark
   }
 
-  private func getModelFiles(in folderName: String) -> [String] {
-    guard let folderURL = Bundle.main.url(forResource: folderName, withExtension: nil),
-      let fileURLs = try? FileManager.default.contentsOfDirectory(
-        at: folderURL, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]
-      )
-    else { return [] }
-
-    let modelFiles =
-      fileURLs
-      .filter {
-        // With the Core AI setting on, the app lists Core AI models only: bundled `.aimodel` and remote `.aimodel.zip`.
-        (remoteModelExtension == "aimodel" ? ["aimodel"] : ["mlmodel", "mlpackage"])
-          .contains($0.pathExtension)
-      }
-      .map { $0.lastPathComponent }
-
-    return modelFiles.sorted()
-  }
-
   private func loadSavedModelOrFirstOfficial() {
     if let savedModel = ModelCacheManager.shared.customModels.first(where: {
       $0.identifier == UserDefaults.standard.string(forKey: "selectedCustomModel")
-    }), let task = appTasks.first(where: { String(describing: $0.yoloTask) == savedModel.task }) {
-      showModelEntries(for: task.name)
-      loadModel(entry: savedModel, forTask: task.name)
+    }), let task = taskName(for: savedModel.task) {
+      showModelEntries(for: task)
+      loadModel(entry: savedModel, forTask: task)
     } else {
       reloadModelEntriesAndLoadFirst(for: currentTask)
     }
@@ -290,11 +256,11 @@ class ViewController: UIViewController, YOLOViewDelegate {
     }
   }
 
-  private func showModelEntries(for taskName: String) {
+  private func showModelEntries(for task: String) {
     currentModels =
-      makeModelEntries(for: taskName)
-      + ModelCacheManager.shared.customModels.filter { entry in
-        appTasks.first(where: { String(describing: $0.yoloTask) == entry.task })?.name == taskName
+      makeModelEntries(for: task)
+      + ModelCacheManager.shared.customModels.filter {
+        taskName(for: $0.task) == task
       }
   }
 
@@ -302,30 +268,6 @@ class ViewController: UIViewController, YOLOViewDelegate {
     guard !currentTask.isEmpty else { return }
     showModelEntries(for: currentTask)
     if !currentModelName.isEmpty { labelName.text = currentModelName }
-  }
-
-  private func makeModelEntries(for taskName: String) -> [ModelEntry] {
-    let task = String(describing: appTasks.first { $0.name == taskName }!.yoloTask)
-    let localFileNames = modelsForTask[taskName] ?? []
-    let localEntries = localFileNames.map { fileName -> ModelEntry in
-      ModelEntry(
-        displayName: (fileName as NSString).deletingPathExtension,
-        identifier: fileName,
-        isLocalBundle: true,
-        remoteURL: nil, task: task
-      )
-    }
-
-    let remoteList = remoteModelsInfo[taskName] ?? []
-    let officialEntries = remoteList.map { (modelName, url) -> ModelEntry in
-      localEntries.first(where: { $0.displayName.lowercased() == modelName.lowercased() })
-        ?? ModelEntry(
-          displayName: modelName, identifier: modelName, isLocalBundle: false, remoteURL: url,
-          task: task)
-    }
-    let officialNames = Set(officialEntries.map { $0.displayName.lowercased() })
-    return officialEntries
-      + localEntries.filter { !officialNames.contains($0.displayName.lowercased()) }
   }
 
   func loadModel(entry: ModelEntry, forTask task: String) {
@@ -336,9 +278,8 @@ class ViewController: UIViewController, YOLOViewDelegate {
     qrCamera?.cancelQRCodeScan()
     isLoadingModel = true
 
-    let needsDownload =
-      entry.installedURL == nil && !entry.isLocalBundle
-      && !ModelCacheManager.shared.isModelDownloaded(key: entry.identifier)
+    let localURL = localModelURL(for: entry, taskName: task)
+    let needsDownload = localURL == nil && entry.remoteURL != nil
 
     // Skip the local YOLOView reset when an external display owns the camera.
     let hasExternalDisplay = hasExternalScreen()
@@ -354,83 +295,37 @@ class ViewController: UIViewController, YOLOViewDelegate {
 
     let yoloTask = appTasks.first(where: { $0.name == task })?.yoloTask ?? .detect
 
-    if let url = entry.installedURL {
+    if let url = localURL {
       loadModelAndSetToYOLOView(at: url, yoloTask: yoloTask, displayName: entry.displayName)
-    } else if entry.isLocalBundle {
-      DispatchQueue.global().async { [weak self] in
-        guard let self = self else { return }
-
-        guard let folderURL = appTasks.first(where: { $0.name == task })?.folder,
-          let folderPathURL = Bundle.main.url(forResource: folderURL, withExtension: nil)
-        else {
-          DispatchQueue.main.async { [weak self] in
-            self?.finishLoadingModel(success: false, modelName: entry.displayName)
-          }
-          return
-        }
-
-        let modelURL = folderPathURL.appendingPathComponent(entry.identifier)
-        DispatchQueue.main.async { [weak self] in
-          guard let self = self else { return }
-          self.downloadProgressLabel.isHidden = false
-          self.downloadProgressLabel.text = "Loading \(entry.displayName)"
-
-          // External display path: notify it instead of loading into the local YOLOView.
-          if self.hasExternalScreen() {
-            self.finishLoadingModel(success: true, modelName: entry.displayName)
-          } else {
-            self.yoloView.setModel(modelPathOrName: modelURL.path, task: yoloTask) {
-              [weak self] result in
-              DispatchQueue.main.async {
-                switch result {
-                case .success():
-                  self?.finishLoadingModel(success: true, modelName: entry.displayName)
-                case .failure(let error):
-                  print(error)
-                  self?.finishLoadingModel(success: false, modelName: entry.displayName)
-                }
-              }
-            }
-          }
-        }
-      }
     } else {
-      let key = entry.identifier  // e.g. "yolo26n", "yolo26m-seg"
+      guard let remoteURL = entry.remoteURL else {
+        self.finishLoadingModel(success: false, modelName: entry.displayName)
+        return
+      }
 
-      if ModelCacheManager.shared.isModelDownloaded(key: key) {
-        loadModelAndSetToYOLOView(
-          at: ModelCacheManager.shared.modelURL(for: key), yoloTask: yoloTask,
-          displayName: entry.displayName)
-      } else {
-        guard let remoteURL = entry.remoteURL else {
+      self.downloadProgressView.progress = 0.0
+      self.downloadProgressView.isHidden = false
+      self.downloadProgressLabel.isHidden = false
+
+      // Show the initial download message with a properly formatted model name.
+      self.downloadProgressLabel.text = "Downloading \(processString(entry.displayName))"
+
+      let localZipFileName = remoteURL.lastPathComponent  // e.g. "yolo26n.mlpackage.zip"
+
+      ModelCacheManager.shared.loadModel(
+        from: localZipFileName,
+        remoteURL: remoteURL,
+        key: entry.identifier
+      ) { [weak self] success, loadedKey in
+        guard let self = self else { return }
+        if !success {
           self.finishLoadingModel(success: false, modelName: entry.displayName)
           return
         }
-
-        self.downloadProgressView.progress = 0.0
-        self.downloadProgressView.isHidden = false
-        self.downloadProgressLabel.isHidden = false
-
-        // Show the initial download message with a properly formatted model name.
-        self.downloadProgressLabel.text = "Downloading \(processString(entry.displayName))"
-
-        let localZipFileName = remoteURL.lastPathComponent  // e.g. "yolo26n.mlpackage.zip"
-
-        ModelCacheManager.shared.loadModel(
-          from: localZipFileName,
-          remoteURL: remoteURL,
-          key: key
-        ) { [weak self] success, loadedKey in
-          guard let self = self else { return }
-          if !success {
-            self.finishLoadingModel(success: false, modelName: entry.displayName)
-            return
-          }
-          self.loadModelAndSetToYOLOView(
-            at: ModelCacheManager.shared.modelURL(for: loadedKey),
-            yoloTask: yoloTask,
-            displayName: entry.displayName)
-        }
+        self.loadModelAndSetToYOLOView(
+          at: ModelCacheManager.shared.modelURL(for: loadedKey),
+          yoloTask: yoloTask,
+          displayName: entry.displayName)
       }
     }
   }
@@ -569,23 +464,13 @@ class ViewController: UIViewController, YOLOViewDelegate {
   @objc private func showModelPicker() {
     let picker = ModelPickerController(
       custom: ModelCacheManager.shared.customModels,
-      official: appTasks.compactMap { task in
-        let names = Set((remoteModelsInfo[task.name] ?? []).map { $0.modelName.lowercased() })
-        let entries = makeModelEntries(for: task.name).filter {
-          names.contains($0.displayName.lowercased())
-        }
-        return entries.isEmpty ? nil : (task: task.name, entries: entries)
-      }, selectedID: currentModelIdentifier,
+      official: officialModelGroups(), selectedID: currentModelIdentifier,
       onScan: { [weak self] in self?.scanModelQRCode() },
-      onHelp: {
-        UIApplication.shared.open(
-          URL(string: "https://docs.ultralytics.com/platform/train/models#export-model")!)
-      },
+      onHelp: { UIApplication.shared.open(platformExportGuideURL) },
       onSelect: { [weak self] entry in
-        guard let self, !self.isLoadingModel, entry.identifier != self.currentModelIdentifier else {
-          return
-        }
-        let task = appTasks.first { String(describing: $0.yoloTask) == entry.task }!.name
+        guard let self, !self.isLoadingModel, entry.identifier != self.currentModelIdentifier,
+          let task = taskName(for: entry.task)
+        else { return }
         self.showModelEntries(for: task)
         self.loadModel(entry: entry, forTask: task)
       },
@@ -603,11 +488,8 @@ class ViewController: UIViewController, YOLOViewDelegate {
   }
 
   private func refreshModelButton() {
-    // Custom models carry their own format; bundled and official models follow the listed format.
-    let entry = currentModels.first { $0.identifier == currentModelIdentifier }
-    let isCustom = entry?.installedExtension != nil
-    let isCoreAI = (entry?.installedExtension ?? remoteModelExtension) == "aimodel"
-    let tags = (isCustom ? " · Custom" : "") + (isCoreAI ? " · Core AI" : "")
+    let tags = ModelEntry.runtimeTags(
+      for: currentModels.first { $0.identifier == currentModelIdentifier })
     modelsButton.taskLabel.attributedText = NSAttributedString(
       string: currentTask.isEmpty ? " " : "\(currentTask)\(tags)".uppercased(),
       attributes: [.kern: 1])
@@ -653,21 +535,18 @@ class ViewController: UIViewController, YOLOViewDelegate {
     Task { @MainActor in
       do {
         let model = try await MobileModelImport.resolve(url)
-        let task = appTasks.first { String(describing: $0.yoloTask) == model.task }!
+        let task = taskName(for: model.task)!
         isLoadingModel = false
         setLoadingState(false)
         if let installed = ModelCacheManager.shared.customModels.first(where: {
           $0.identifier == model.exportId
         }) {
-          showModelEntries(for: task.name)
-          loadModel(entry: installed, forTask: task.name)
+          showModelEntries(for: task)
+          loadModel(entry: installed, forTask: task)
           return
         }
         let alert = UIAlertController(
-          title: model.name,
-          message:
-            "\(task.name) · \(ByteCountFormatter.string(fromByteCount: model.size, countStyle: .file))\nDownload for offline use?",
-          preferredStyle: .alert)
+          title: model.name, message: model.confirmMessage, preferredStyle: .alert)
         alert.addAction(
           UIAlertAction(title: "Cancel", style: .cancel) { _ in
             guard self.currentModelName.isEmpty else { return }
@@ -691,32 +570,18 @@ class ViewController: UIViewController, YOLOViewDelegate {
     currentLoadingEntry = model.entry
     setLoadingState(true, showOverlay: true, canCancel: true)
     downloadProgressView.isHidden = false
-    ModelDownloadManager.shared.startDownload(
-      url: model.downloadUrl, fileName: "\(model.exportId).zip", key: model.exportId,
-      modelImport: model
-    ) { [weak self] success, _ in
-      DispatchQueue.main.async {
-        guard let self else { return }
-        self.isLoadingModel = false
-        self.currentLoadingEntry = nil
-        self.setLoadingState(false)
-        self.resetDownloadProgress()
-        guard success else {
-          self.showImportError(
-            NSError(
-              domain: "ModelImport", code: 3,
-              userInfo: [
-                NSLocalizedDescriptionKey:
-                  "Download failed. Check your connection and scan a new code."
-              ]))
-          return
-        }
-        do {
-          try ModelCacheManager.shared.saveCustomModel(model.entry)
-          let task = appTasks.first { String(describing: $0.yoloTask) == model.task }!
-          self.showModelEntries(for: task.name)
-          self.loadModel(entry: model.entry, forTask: task.name)
-        } catch { self.showImportError(error) }
+    ModelCacheManager.shared.installCustomModel(model) { [weak self] result in
+      guard let self else { return }
+      self.isLoadingModel = false
+      self.currentLoadingEntry = nil
+      self.setLoadingState(false)
+      self.resetDownloadProgress()
+      switch result {
+      case .success(let entry):
+        let task = taskName(for: model.task)!
+        self.showModelEntries(for: task)
+        self.loadModel(entry: entry, forTask: task)
+      case .failure(let error): self.showImportError(error)
       }
     }
   }
@@ -1058,7 +923,7 @@ private final class ModelPickerController: UITableViewController,
     if indexPath.section == 1 {
       let group = official[indexPath.row]
       content.text = group.task
-      let sizes = group.entries.map { String($0.displayName.split(separator: "-")[0].suffix(1)) }
+      let sizes = group.entries.map(\.sizeTag)
       let control = UISegmentedControl(items: sizes)
       control.applyCameraStyle()
       // Segments share one title color, so sizes still to download draw their letter as a dimmed image.
@@ -1110,7 +975,7 @@ private final class ModelPickerController: UITableViewController,
       content.text = entry.displayName
       content.image = UIImage(systemName: "checkmark")
       content.imageProperties.tintColor = entry.identifier == selectedID ? .white : .clear
-      content.secondaryText = appTasks.first { String(describing: $0.yoloTask) == entry.task }?.name
+      content.secondaryText = taskName(for: entry.task)
       if entry.identifier == selectedID { cell.accessibilityTraits.insert(.selected) }
       let trash = UIButton(
         type: .system,

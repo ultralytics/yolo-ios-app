@@ -11,11 +11,35 @@
 import Foundation
 import UltralyticsYOLO
 
-/// The format the Core AI setting asks for: Core ML (`.mlpackage`) unless the user turned on Settings → Ultralytics
-/// YOLO → Core AI Models on a device that can run Core AI (iOS 27 and later).
+let appTasks: [(name: String, symbol: String, folder: String, yoloTask: YOLOTask)] = [
+  ("Detect", "viewfinder", "Models/Detect", .detect),
+  ("Segment", "lasso", "Models/Segment", .segment),
+  ("Semantic", "square.3.layers.3d", "Models/Semantic", .semantic),
+  ("Depth", "cube", "Models/Depth", .depth),
+  ("Classify", "tag", "Models/Classify", .classify),
+  ("Pose", "figure.run", "Models/Pose", .pose),
+  ("OBB", "rotate.right", "Models/OBB", .obb),
+]
+
+let platformExportGuideURL = URL(
+  string: "https://docs.ultralytics.com/platform/train/models#export-model")!
+
+/// Maps a serialized `YOLOTask` string (e.g. `"segment"`) to its UI task name (e.g. `"Segment"`).
+func taskName(for task: String?) -> String? {
+  guard let task else { return nil }
+  return appTasks.first { String(describing: $0.yoloTask) == task }?.name
+}
+
+/// The format the app loads and downloads: on visionOS 27+ devices, Core AI (`.aimodel`) exclusively, falling back to
+/// Core ML (`.mlpackage`) in the visionOS Simulator where `CoreAI.framework` is absent; on iOS/Mac, Core ML unless
+/// Settings → Ultralytics YOLO → Core AI Models is enabled on a Core AI-capable device.
 var preferredModelExtension: String {
-  UserDefaults.standard.bool(forKey: "use_core_ai") && BasePredictor.isCoreAIAvailable
-    ? "aimodel" : "mlpackage"
+  #if os(visionOS)
+    BasePredictor.isCoreAIAvailable ? "aimodel" : "mlpackage"
+  #else
+    UserDefaults.standard.bool(forKey: "use_core_ai") && BasePredictor.isCoreAIAvailable
+      ? "aimodel" : "mlpackage"
+  #endif
 }
 
 /// The official asset format the app lists, downloads and caches. It follows `preferredModelExtension` only when the
@@ -36,5 +60,70 @@ public var remoteModelsInfo: [String: [(modelName: String, downloadURL: URL)]] {
       let model = "yolo26\(size)\(task.1)"
       return (model, URL(string: "\(base)/\(model).\(remoteModelExtension).zip")!)
     }
+  }
+}
+
+/// Bundled model filenames matching the active `remoteModelExtension` inside `folderName`.
+func bundledModelFiles(in folderName: String) -> [String] {
+  guard let folderURL = Bundle.main.url(forResource: folderName, withExtension: nil),
+    let fileURLs = try? FileManager.default.contentsOfDirectory(
+      at: folderURL, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])
+  else { return [] }
+  let allowed = remoteModelExtension == "aimodel" ? ["aimodel"] : ["mlmodel", "mlpackage"]
+  return fileURLs.filter { allowed.contains($0.pathExtension) }.map(\.lastPathComponent).sorted()
+}
+
+/// Official + bundled model entries for `taskName` (bundled nano models preferred over remote copies).
+func makeModelEntries(for taskName: String) -> [ModelEntry] {
+  guard let taskInfo = appTasks.first(where: { $0.name == taskName }) else { return [] }
+  let task = String(describing: taskInfo.yoloTask)
+  let localEntries = bundledModelFiles(in: taskInfo.folder).map { fileName in
+    ModelEntry(
+      displayName: (fileName as NSString).deletingPathExtension,
+      identifier: fileName, isLocalBundle: true, remoteURL: nil, task: task)
+  }
+  let officialEntries = (remoteModelsInfo[taskName] ?? []).map { modelName, url in
+    localEntries.first { $0.displayName.lowercased() == modelName.lowercased() }
+      ?? ModelEntry(
+        displayName: modelName, identifier: modelName, isLocalBundle: false, remoteURL: url,
+        task: task)
+  }
+  let officialNames = Set(officialEntries.map { $0.displayName.lowercased() })
+  return officialEntries
+    + localEntries.filter { !officialNames.contains($0.displayName.lowercased()) }
+}
+
+/// Official models grouped by task in canonical order (filtering out custom/extra bundled models).
+func officialModelGroups() -> [(task: String, entries: [ModelEntry])] {
+  appTasks.compactMap { task in
+    let names = Set((remoteModelsInfo[task.name] ?? []).map { $0.modelName.lowercased() })
+    let entries = makeModelEntries(for: task.name).filter {
+      names.contains($0.displayName.lowercased())
+    }
+    return entries.isEmpty ? nil : (task: task.name, entries: entries)
+  }
+}
+
+/// Local URL for a bundled or already-cached `ModelEntry` (`nil` if a remote model still needs downloading).
+func localModelURL(for entry: ModelEntry, taskName: String) -> URL? {
+  if let url = entry.installedURL { return url }
+  if entry.isLocalBundle {
+    guard let folder = appTasks.first(where: { $0.name == taskName })?.folder else { return nil }
+    return Bundle.main.url(forResource: folder, withExtension: nil)?
+      .appendingPathComponent(entry.identifier)
+  }
+  return ModelCacheManager.shared.isModelDownloaded(key: entry.identifier)
+    ? ModelCacheManager.shared.modelURL(for: entry.identifier) : nil
+}
+
+extension ModelEntry {
+  /// Short size letter (`n`, `s`, `m`, `l`, `x`) extracted from the model name (e.g. `"yolo26s-seg"` → `"s"`).
+  var sizeTag: String { String(displayName.split(separator: "-")[0].suffix(1)) }
+
+  /// Runtime tags (`" · Custom"`, `" · Core AI"`) shared by iOS, Mac, and visionOS labels.
+  static func runtimeTags(for entry: ModelEntry?) -> String {
+    let isCustom = entry?.installedExtension != nil
+    let isCoreAI = (entry?.installedExtension ?? remoteModelExtension) == "aimodel"
+    return (isCustom ? " · Custom" : "") + (isCoreAI ? " · Core AI" : "")
   }
 }

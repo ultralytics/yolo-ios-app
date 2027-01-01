@@ -222,7 +222,9 @@ final class YOLOInfoViewController: UIViewController {
 
   private func open(_ url: URL) {
     let safariViewController = SFSafariViewController(url: url)
-    safariViewController.preferredControlTintColor = .systemBlue
+    #if !os(visionOS)
+      safariViewController.preferredControlTintColor = .systemBlue
+    #endif
     present(safariViewController, animated: true)
   }
 }

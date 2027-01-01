@@ -34,7 +34,8 @@ Ensure you have the following before you begin:
 
 - **Xcode:** The app requires [Xcode](https://developer.apple.com/xcode/) installed on your macOS machine. You can download it from the [Mac App Store](https://apps.apple.com/us/app/xcode/id497799835).
 - **iOS Device:** An iPhone or iPad running [iOS 16.0](https://www.apple.com/os/ios/) or later is needed for testing.
-- **Mac (optional):** The same app target also runs as a Mac app through [Mac Catalyst](https://developer.apple.com/mac-catalyst/). Choose the **My Mac (Mac Catalyst)** destination in Xcode; it uses the Mac's default camera, and the camera button switches between connected cameras.
+- **Mac (optional):** The same app target also ships on the Mac App Store through [Mac Catalyst](https://developer.apple.com/mac-catalyst/). Choose the **My Mac (Mac Catalyst)** destination in Xcode; it uses the Mac's default camera, and the camera button switches between connected cameras.
+- **Apple Vision Pro (optional):** The same app target also builds natively for visionOS 27+ (`YOLOiOSApp/visionOS/`) with a volumetric RealityKit 3D stage (3D depth relief, Z-layered detections/masks/OBBs/pose, floating glass ornaments, Photos/Videos, and Persona/UVC camera). Device builds use Core AI (`.aimodel`) exclusively; the visionOS Simulator falls back to Core ML (`.mlpackage`) because the simulator SDK lacks `CoreAI.framework`.
 - **Apple Developer Account:** A free [Apple Developer account](https://developer.apple.com/programs/enroll/) is sufficient for testing on your device.
 
 ### Installation

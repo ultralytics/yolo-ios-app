@@ -58,6 +58,9 @@ public class BasePredictor: Predictor, @unchecked Sendable {
   /// explicitly requests individual masks.
   public var capturesInstanceMasks = false
 
+  /// Whether `predictOnImage` should render a 2D `annotatedImage` (disable on live 3D streams that draw overlays natively).
+  public var drawsAnnotations = true
+
   /// The original camera image captured for the current prediction when `capturesOriginalImage` is enabled.
   var currentOriginalImage: UIImage?
 
@@ -297,7 +300,7 @@ public class BasePredictor: Predictor, @unchecked Sendable {
           config.computeUnits = .cpuOnly
         }
         if let functionName {
-          guard #available(iOS 18.0, *) else {
+          guard #available(iOS 18.0, visionOS 2.0, *) else {
             throw PredictorError.functionNameUnavailable
           }
           config.functionName = functionName

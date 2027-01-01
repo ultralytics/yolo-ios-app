@@ -1,6 +1,6 @@
 # Ultralytics 🚀 AGPL-3.0 License - https://ultralytics.com/license
 
-# Create a release, publish the iOS and Mac apps to TestFlight, then submit them to the App Store once approved
+# Create a release, publish the iOS, Mac, and visionOS apps to TestFlight, then submit them to the App Store
 
 name: Publish iOS App
 
@@ -29,7 +29,7 @@ jobs:
   release:
     if: github.repository == 'ultralytics/yolo-ios-app' && github.actor == 'glenn-jocher'
     runs-on: ubuntu-latest
-    # Queue per job, so a release waiting for App Store approval doesn't hold up the next one
+    # Queue per job, so a release waiting on App Store processing doesn't hold up the next one
     concurrency:
       group: release
       queue: max
@@ -107,6 +107,8 @@ jobs:
       queue: max
     permissions:
       contents: write
+    outputs:
+      pushed_at: ${{ steps.push.outputs.pushed_at }}
     environment:
       name: Release - TestFlight
       url: https://appstoreconnect.apple.com/apps
@@ -152,7 +154,10 @@ jobs:
           git commit -m "v$VERSION"
 
       - name: Push to Xcode Cloud
-        run: git push --force origin testflight
+        id: push
+        run: |
+          echo "pushed_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+          git push --force origin testflight
 
   notes:
     needs: release
@@ -183,7 +188,7 @@ jobs:
               text=True,
           )
           prompt = (
-              "Write the App Store 'What's New' text for the Ultralytics YOLO iPhone, iPad and Mac app from these release "
+              "Write the App Store 'What's New' text for the Ultralytics YOLO iPhone, iPad, Mac and Apple Vision Pro app from these release "
               "notes. Write for people who use the app and know nothing about software: 1 to 5 lines starting with '- ', under "
               "1000 characters in total, each saying what they will notice. No technical terms (INT8, GPU, Core AI, API), "
               "Markdown, emoji, headings, or links. Leave out CI, test, developer, build, and store submission changes. "
@@ -203,42 +208,111 @@ jobs:
     needs: [release, testflight, notes]
     if: ${{ !cancelled() && !failure() && needs.notes.result == 'success' }} # testflight is optional when run by hand
     runs-on: macos-latest # has fastlane
-    timeout-minutes: 60
     environment: app-store
-    # A newer release replaces one still waiting for approval
+    # A newer release replaces one still waiting on build processing
     concurrency:
       group: app-store-${{ matrix.platform }}
       cancel-in-progress: true
     strategy:
       fail-fast: false
       matrix:
-        platform: [ios, osx]
+        platform: [ios, osx, xros]
     permissions: {}
     steps:
-      - name: Submit the latest TestFlight build for review
+      - name: Wait for TestFlight build and submit for review
+        timeout-minutes: 90
         env:
           APP_STORE_CONNECT_API_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }} # fastlane API key JSON
           NOTES: ${{ needs.notes.outputs.text }}
+          PLATFORM: ${{ matrix.platform }}
+          PUSHED_AT: ${{ needs.testflight.outputs.pushed_at }}
           VERSION: ${{ needs.release.outputs.marketing_version }}
         run: |
-          mkdir -p metadata/default
-          printf '%s\n' "$NOTES" > metadata/default/release_notes.txt
+          mkdir -p "$RUNNER_TEMP/metadata/default" "$RUNNER_TEMP/fastlane"
+          printf '%s\n' "$NOTES" > "$RUNNER_TEMP/metadata/default/release_notes.txt"
           printf '%s' "$APP_STORE_CONNECT_API_KEY" > "$RUNNER_TEMP/key.json"
-          fastlane deliver \
-            --api_key_path "$RUNNER_TEMP/key.json" \
-            --app_identifier com.ultralytics.iDetection \
-            --platform ${{ matrix.platform }} \
-            --app_version "$VERSION" \
-            --metadata_path ./metadata \
-            --skip_binary_upload true \
-            --skip_screenshots true \
-            --run_precheck_before_submit false \
-            --submit_for_review true \
-            --automatic_release true \
-            --force true
+          cat <<'EOF' > "$RUNNER_TEMP/fastlane/Fastfile"
+          require "time"
+
+          lane :submit do
+            key = File.join(ENV["RUNNER_TEMP"], "key.json")
+            Spaceship::ConnectAPI.token = Spaceship::ConnectAPI::Token.from(filepath: key)
+            app = Spaceship::ConnectAPI::App.find("com.ultralytics.iDetection")
+            platform = Spaceship::ConnectAPI::Platform.map(ENV["PLATFORM"])
+            target = Gem::Version.new(ENV["VERSION"])
+            min_upload = ENV["PUSHED_AT"].to_s.empty? ? nil : Time.iso8601(ENV["PUSHED_AT"])
+
+            # Wait for a VALID build from this push before touching any active review
+            build = loop do
+              builds = Spaceship::ConnectAPI::Build.all(app_id: app.id, version: ENV["VERSION"], platform: platform)
+                                                   .select { |b| !b.expired && (!min_upload || (b.uploaded_date && Time.parse(b.uploaded_date) >= min_upload)) }
+              latest = builds.first
+              if latest&.processing_state == Spaceship::ConnectAPI::Build::ProcessingState::VALID
+                break latest
+              elsif latest && latest.processing_state != Spaceship::ConnectAPI::Build::ProcessingState::PROCESSING
+                UI.user_error!("Build #{latest.app_version} (#{latest.version}) failed processing: #{latest.processing_state}")
+              end
+              UI.message("Waiting for #{ENV['PLATFORM']} #{ENV['VERSION']} build (latest: #{latest ? "#{latest.version}=#{latest.processing_state}" : 'none'})...")
+              sleep(30)
+            end
+
+            # Never overwrite or cancel a newer version if an older workflow run is re-triggered
+            latest_ver = app.get_app_store_versions(filter: { platform: platform }).max_by { |v| Gem::Version.new(v.version_string) }
+            if latest_ver && Gem::Version.new(latest_ver.version_string) > target
+              UI.user_error!("Refusing to submit #{ENV['VERSION']}: newer version #{latest_ver.version_string} already exists")
+            end
+
+            # Cancel any superseded in-progress review (including one already CANCELING) and wait for COMPLETE
+            states = Spaceship::ConnectAPI::ReviewSubmission::ReviewSubmissionState
+            active = [states::WAITING_FOR_REVIEW, states::IN_REVIEW, states::UNRESOLVED_ISSUES, states::CANCELING].join(",")
+            app.get_review_submissions(filter: { platform: platform, state: active }).each do |sub|
+              next unless sub.state == states::CANCELING || sub.includes_app_store_version?
+              unless sub.state == states::CANCELING
+                UI.message("Cancelling superseded review submission #{sub.id} (#{sub.state})...")
+                sub.cancel_submission
+              end
+              loop do
+                current = Spaceship::ConnectAPI::ReviewSubmission.get(review_submission_id: sub.id)
+                break if current.state == states::COMPLETE
+                UI.message("Waiting for review submission #{sub.id} cancellation (#{current.state})...")
+                sleep(15)
+              end
+            end
+
+            # Clear any leftover READY_FOR_REVIEW draft version item (e.g. if an earlier run was cancelled mid-submit)
+            if (draft = app.get_ready_review_submission(platform: platform))
+              Spaceship::ConnectAPI::ReviewSubmissionItem.all(review_submission_id: draft.id, includes: "appStoreVersion").each do |item|
+                next unless item.app_store_version && item.state != "REMOVED"
+                UI.message("Removing stale draft review submission item #{item.id}...")
+                Spaceship::ConnectAPI.tunes_request_client.delete("v1/reviewSubmissionItems/#{item.id}")
+                loop do
+                  ver = Spaceship::ConnectAPI::AppStoreVersion.get(app_store_version_id: item.app_store_version.id)
+                  break unless ver.app_version_state == Spaceship::ConnectAPI::AppStoreVersion::AppVersionState::READY_FOR_REVIEW
+                  sleep(5)
+                end
+              end
+            end
+
+            deliver(
+              api_key_path: key,
+              app_identifier: "com.ultralytics.iDetection",
+              platform: ENV["PLATFORM"],
+              app_version: ENV["VERSION"],
+              build_number: build.version,
+              metadata_path: File.join(ENV["RUNNER_TEMP"], "metadata"),
+              skip_binary_upload: true,
+              skip_screenshots: true,
+              run_precheck_before_submit: false,
+              submit_for_review: true,
+              automatic_release: true,
+              force: true
+            )
+          end
+          EOF
+          cd "$RUNNER_TEMP" && fastlane submit
 
   notify:
-    needs: [release, testflight]
+    needs: [release, testflight, notes, app-store]
     if: always() && (needs.release.outputs.new_version == 'true' || failure()) && github.run_attempt == '1'
     runs-on: ubuntu-latest
     permissions:
@@ -255,7 +329,7 @@ jobs:
           TITLE=$(printf '%s' "$TITLE" | sed -E "s@#([0-9]+)@<https://github.com/$GH_REPO/pull/\1|#\1>@g")
           echo "title=$TITLE" >> "$GITHUB_OUTPUT"
       - name: Notify Success
-        if: needs.release.result == 'success' && needs.testflight.result == 'success' && github.event_name == 'push'
+        if: needs.release.result == 'success' && needs.testflight.result == 'success' && needs.notes.result == 'success' && needs.app-store.result == 'success' && github.event_name == 'push'
         uses: slackapi/slack-github-action@v4.1.0
         with:
           webhook-type: incoming-webhook
@@ -263,7 +337,7 @@ jobs:
           payload: |
             text: "<!subteam^S07NKMNECKH> *${{ github.workflow }}* ✅ `${{ github.repository }}` ${{ steps.release.outputs.title || needs.release.outputs.current_tag }}  <https://github.com/${{ github.repository }}/releases/tag/${{ needs.release.outputs.current_tag }}|*Release*>  ·  <https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}|*Run*>"
       - name: Notify Failure
-        if: needs.release.result == 'failure' || needs.testflight.result == 'failure'
+        if: needs.release.result == 'failure' || needs.testflight.result == 'failure' || needs.notes.result == 'failure' || needs.app-store.result == 'failure'
         uses: slackapi/slack-github-action@v4.1.0
         with:
           webhook-type: incoming-webhook

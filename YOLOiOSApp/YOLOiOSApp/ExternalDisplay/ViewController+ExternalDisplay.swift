@@ -94,15 +94,10 @@ extension ViewController {
   /// Sends the current model to the external display, which loads it into its own YOLOView.
   @objc func notifyExternalDisplayOfCurrentModel() {
     guard let entry = currentModels.first(where: { $0.identifier == currentModelIdentifier }),
-      let task = appTasks.first(where: { $0.name == currentTask })
+      let task = appTasks.first(where: { $0.name == currentTask }),
+      let url = localModelURL(for: entry, taskName: currentTask),
+      FileManager.default.fileExists(atPath: url.path)
     else { return }
-    let url =
-      entry.installedURL
-      ?? (entry.isLocalBundle
-        ? Bundle.main.url(forResource: task.folder, withExtension: nil)?
-          .appendingPathComponent(entry.identifier)
-        : ModelCacheManager.shared.modelURL(for: entry.identifier))
-    guard let url, FileManager.default.fileExists(atPath: url.path) else { return }
     NotificationCenter.default.post(
       name: .modelDidChange, object: nil,
       userInfo: ["task": task.yoloTask, "modelPath": url.path, "displayName": currentModelName])

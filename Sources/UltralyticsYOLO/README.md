@@ -57,7 +57,7 @@ Alternatively, declare the dependency in your own `Package.swift`:
 ```swift
 // In your Package.swift dependencies array
 dependencies: [
-    .package(url: "https://github.com/ultralytics/yolo-ios-app.git", from: "8.9.28")
+    .package(url: "https://github.com/ultralytics/yolo-ios-app.git", from: "8.9.29")
 ]
 
 // In your target's dependencies

@@ -46,7 +46,8 @@ public final class Classifier: BasePredictor, @unchecked Sendable {
       orig_shape: inputSize, boxes: [], probs: probs, speed: 0, names: labels, colors: colors)
     result.speed = finishTiming(notify: false)  // before drawing: annotation is excluded from timings
     applyTimingBreakdown(&result)
-    result.annotatedImage = drawsAnnotations ? drawYOLOClassifications(on: image, result: result) : nil
+    result.annotatedImage =
+      drawsAnnotations ? drawYOLOClassifications(on: image, result: result) : nil
     if capturesOriginalImage {
       result.originalImage = UIImage(ciImage: image)
     }

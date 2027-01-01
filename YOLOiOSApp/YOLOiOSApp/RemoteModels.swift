@@ -21,6 +21,15 @@ let appTasks: [(name: String, shortName: String, folder: String, yoloTask: YOLOT
   ("OBB", "OBB", "Models/OBB", .obb),
 ]
 
+let platformExportGuideURL = URL(
+  string: "https://docs.ultralytics.com/platform/train/models#export-model")!
+
+/// Maps a serialized `YOLOTask` string (e.g. `"segment"`) to its UI task name (e.g. `"Segment"`).
+func taskName(for task: String?) -> String? {
+  guard let task else { return nil }
+  return appTasks.first { String(describing: $0.yoloTask) == task }?.name
+}
+
 /// The format the app loads and downloads: on visionOS 27+ devices, Core AI (`.aimodel`) exclusively, falling back to
 /// Core ML (`.mlpackage`) in the visionOS Simulator where `CoreAI.framework` is absent; on iOS/Mac, Core ML unless
 /// Settings → Ultralytics YOLO → Core AI Models is enabled on a Core AI-capable device.
@@ -84,6 +93,19 @@ func makeModelEntries(for taskName: String, localFiles: [String]? = nil) -> [Mod
     + localEntries.filter { !officialNames.contains($0.displayName.lowercased()) }
 }
 
+/// Official models grouped by task in canonical order (filtering out custom/extra bundled models).
+func officialModelGroups(localFiles: [String: [String]]? = nil) -> [
+  (task: String, entries: [ModelEntry])
+] {
+  appTasks.compactMap { task in
+    let names = Set((remoteModelsInfo[task.name] ?? []).map { $0.modelName.lowercased() })
+    let entries = makeModelEntries(for: task.name, localFiles: localFiles?[task.name]).filter {
+      names.contains($0.displayName.lowercased())
+    }
+    return entries.isEmpty ? nil : (task: task.name, entries: entries)
+  }
+}
+
 /// Local URL for a bundled or already-cached `ModelEntry` (`nil` if a remote model still needs downloading).
 func localModelURL(for entry: ModelEntry, taskName: String) -> URL? {
   if let url = entry.installedURL { return url }
@@ -94,4 +116,9 @@ func localModelURL(for entry: ModelEntry, taskName: String) -> URL? {
   }
   return ModelCacheManager.shared.isModelDownloaded(key: entry.identifier)
     ? ModelCacheManager.shared.modelURL(for: entry.identifier) : nil
+}
+
+extension ModelEntry {
+  /// Short size letter (`n`, `s`, `m`, `l`, `x`) extracted from the model name (e.g. `"yolo26s-seg"` → `"s"`).
+  var sizeTag: String { String(displayName.split(separator: "-")[0].suffix(1)) }
 }

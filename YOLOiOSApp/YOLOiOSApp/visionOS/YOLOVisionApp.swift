@@ -12,6 +12,7 @@
   import SwiftUI
   import UltralyticsYOLO
   import UniformTypeIdentifiers
+  import os
 
   #if canImport(ScreenCaptureKit)
     import ScreenCaptureKit
@@ -24,7 +25,7 @@
     var body: some Scene {
       WindowGroup {
         VisionContentView(controller: controller)
-          .onOpenURL { url in controller.importModel(from: url) }
+          .onOpenURL { url in controller.handleOpenURL(url) }
       }
       .windowStyle(.volumetric)
       .defaultSize(width: 1.15, height: 0.74, depth: 0.45, in: .meters)
@@ -33,6 +34,7 @@
 
   private struct VisionContentView: View {
     @Bindable var controller: VisionModelController
+    @Environment(\.scenePhase) private var scenePhase
     @State private var showModelPicker = false
     @State private var showThresholds = false
     @State private var showPasteURL = false
@@ -54,13 +56,21 @@
           guard let item else { return }
           Task { await controller.loadPickedMedia(item) }
         }
+        .onChange(of: scenePhase) { _, phase in
+          if phase == .background { controller.stopLiveStreams() }
+        }
+        .onDisappear { controller.stopLiveStreams() }
         .alert("Import from Ultralytics Platform", isPresented: $showPasteURL) {
           TextField("https://platform.ultralytics.com/deploy/mobile/...", text: $pastedURL)
           Button("Cancel", role: .cancel) { pastedURL = "" }
           Button("Import") {
             let trimmed = pastedURL.trimmingCharacters(in: .whitespacesAndNewlines)
             pastedURL = ""
-            if let url = URL(string: trimmed) { controller.importModel(from: url) }
+            if let url = URL(string: trimmed), url.scheme != nil {
+              controller.handleOpenURL(url)
+            } else {
+              controller.alertMessage = "Enter a valid Ultralytics Platform model export URL."
+            }
           }
         } message: {
           Text("Paste a Platform mobile export link to download a custom model for offline use.")
@@ -76,10 +86,9 @@
           Button("Download") { controller.confirmPendingImport() }
         } message: {
           if let model = controller.pendingImport {
-            let taskName =
-              appTasks.first { String(describing: $0.yoloTask) == model.task }?.name ?? model.task
+            let name = taskName(for: model.task) ?? model.task
             Text(
-              "\(taskName) · \(ByteCountFormatter.string(fromByteCount: model.size, countStyle: .file))\nDownload for offline use?"
+              "\(name) · \(ByteCountFormatter.string(fromByteCount: model.size, countStyle: .file))\nDownload for offline use?"
             )
           }
         }
@@ -169,7 +178,6 @@
 
     private var bottomOrnament: some View {
       HStack(spacing: 10) {
-        // Quick task switcher chips for one-pinch jumping across all 7 tasks.
         ForEach(appTasks, id: \.name) { task in
           Button(task.shortName) {
             controller.selectTask(task.name)
@@ -182,7 +190,6 @@
 
         Divider().frame(height: 24)
 
-        // Demo scene switch
         Menu {
           Button("Demo: Street & Bus") { controller.loadDemo(.bus) }
           Button("Demo: Aerial Marina (OBB)") { controller.loadDemo(.boats) }
@@ -191,13 +198,11 @@
         }
         .buttonStyle(.borderless)
 
-        // Photos & Videos picker (supports 2D & Spatial Photos / Videos)
         PhotosPicker(selection: $selectedPhotoItem, matching: .any(of: [.images, .videos])) {
           Label("Library", systemImage: "photo.on.rectangle")
         }
         .buttonStyle(.borderless)
 
-        // Live Persona / External UVC camera
         Button {
           controller.toggleCamera()
         } label: {
@@ -257,17 +262,22 @@
           VStack(alignment: .leading, spacing: 14) {
             Text("Inference & 3D Controls").font(.headline)
             sliderRow(
-              "Confidence", value: $controller.confidence, range: 0.05...0.95, format: "%.2f")
-            sliderRow("IoU", value: $controller.iou, range: 0.05...0.95, format: "%.2f")
+              "Confidence", value: $controller.confidence, range: 0.05...0.95, format: "%.2f"
+            ) { controller.thresholdsDidChange() }
+            sliderRow(
+              "IoU", value: $controller.iou, range: 0.05...0.95, format: "%.2f"
+            ) { controller.thresholdsDidChange() }
             sliderRow(
               "Max Items",
               value: Binding(
                 get: { Double(controller.maxItems) },
                 set: { controller.maxItems = Int($0.rounded()) }
-              ), range: 1...100, format: "%.0f")
+              ), range: 1...100, format: "%.0f"
+            ) { controller.thresholdsDidChange() }
             if controller.currentYOLOTask == .depth {
               sliderRow(
-                "3D Relief", value: $controller.reliefDepth, range: 0.04...0.24, format: "%.2fm")
+                "3D Relief", value: $controller.reliefDepth, range: 0.04...0.24, format: "%.2fm"
+              ) {}
             }
             Button("Reset 3D Angle") { controller.resetViewToken += 1 }
               .buttonStyle(.bordered)
@@ -276,7 +286,7 @@
           .frame(width: 280)
         }
 
-        if let shareImage = controller.latestResult?.annotatedImage {
+        if let shareImage = controller.shareableImage {
           ShareLink(
             item: Image(uiImage: shareImage),
             preview: SharePreview("Ultralytics YOLO", image: Image(uiImage: shareImage))
@@ -292,7 +302,11 @@
     }
 
     private func sliderRow(
-      _ title: String, value: Binding<Double>, range: ClosedRange<Double>, format: String
+      _ title: String,
+      value: Binding<Double>,
+      range: ClosedRange<Double>,
+      format: String,
+      onChange: @escaping () -> Void
     ) -> some View {
       VStack(alignment: .leading, spacing: 4) {
         HStack {
@@ -303,7 +317,7 @@
             .foregroundStyle(.secondary)
         }
         Slider(value: value, in: range)
-          .onChange(of: value.wrappedValue) { _, _ in controller.thresholdsDidChange() }
+          .onChange(of: value.wrappedValue) { _, _ in onChange() }
       }
     }
   }
@@ -313,6 +327,8 @@
     let onDismiss: () -> Void
     let onPasteLink: () -> Void
     @Environment(\.openURL) private var openURL
+    @State private var officialGroups: [(task: String, entries: [ModelEntry])] = []
+    @State private var downloadedKeys = Set<String>()
 
     var body: some View {
       List {
@@ -325,8 +341,7 @@
             }
             Spacer()
             Button {
-              openURL(
-                URL(string: "https://docs.ultralytics.com/platform/train/models#export-model")!)
+              openURL(platformExportGuideURL)
             } label: {
               Image(systemName: "questionmark.circle")
             }
@@ -336,17 +351,17 @@
             HStack {
               Button {
                 onDismiss()
-                controller.selectCustomModel(entry)
+                if entry.identifier != controller.currentModelIdentifier {
+                  controller.selectCustomModel(entry)
+                }
               } label: {
                 HStack {
                   Image(systemName: "checkmark")
                     .opacity(entry.identifier == controller.currentModelIdentifier ? 1 : 0)
                   VStack(alignment: .leading) {
                     Text(entry.displayName)
-                    if let task = appTasks.first(where: {
-                      String(describing: $0.yoloTask) == entry.task
-                    })?.name {
-                      Text(task).font(.caption).foregroundStyle(.secondary)
+                    if let name = taskName(for: entry.task) {
+                      Text(name).font(.caption).foregroundStyle(.secondary)
                     }
                   }
                 }
@@ -363,25 +378,17 @@
         }
 
         Section("Official (YOLO26)") {
-          ForEach(appTasks, id: \.name) { task in
-            let entries = makeModelEntries(for: task.name).filter { entry in
-              (remoteModelsInfo[task.name] ?? []).contains {
-                $0.modelName.lowercased() == entry.displayName.lowercased()
-              }
-            }
+          ForEach(officialGroups, id: \.task) { group in
             HStack {
-              Text(task.name)
+              Text(group.task)
                 .font(.system(size: 14, weight: .medium))
                 .frame(width: 78, alignment: .leading)
-              ForEach(entries, id: \.identifier) { entry in
-                let size = String(entry.displayName.split(separator: "-")[0].suffix(1))
+              ForEach(group.entries, id: \.identifier) { entry in
                 let selected = entry.identifier == controller.currentModelIdentifier
-                let downloaded =
-                  entry.isLocalBundle
-                  || ModelCacheManager.shared.isModelDownloaded(key: entry.identifier)
-                Button(size) {
+                let downloaded = entry.isLocalBundle || downloadedKeys.contains(entry.identifier)
+                Button(entry.sizeTag) {
                   onDismiss()
-                  controller.loadModel(entry: entry, forTask: task.name)
+                  if !selected { controller.loadModel(entry: entry, forTask: group.task) }
                 }
                 .buttonStyle(.bordered)
                 .tint(selected ? .blue : nil)
@@ -393,6 +400,13 @@
         }
       }
       .frame(width: 390, height: 480)
+      .onAppear {
+        officialGroups = officialModelGroups()
+        downloadedKeys = Set(
+          officialGroups.flatMap(\.entries).filter {
+            !$0.isLocalBundle && ModelCacheManager.shared.isModelDownloaded(key: $0.identifier)
+          }.map(\.identifier))
+      }
     }
   }
 
@@ -424,7 +438,9 @@
     var fpsText = ""
     var breakdownText = ""
     var displayImage: CGImage?
+    var frameVersion: UInt64 = 0
     var latestResult: YOLOResult?
+    var resultVersion: UInt64 = 0
     var selectedDetectionIndex: Int?
     var source: MediaSource = .demo(.bus)
     var isPaused = false
@@ -439,19 +455,30 @@
     var customModels: [ModelEntry] = ModelCacheManager.shared.customModels
 
     private var started = false
-    private var activePredictor: BasePredictor?
+    private var pendingOpenURL: URL?
+    private var cameraStarting = false
     private var activeLoadingEntry: ModelEntry?
     private var staticCIImage: CIImage?
-    private var inferenceInFlight = false
+    private var inferenceGeneration: UInt64 = 0
+    private var staticInferenceInFlight = false
+    private var pendingStaticRerun = false
     private var videoPlayer: AVPlayer?
     private var videoOutput: AVPlayerItemVideoOutput?
+    private var videoTransform: CGAffineTransform = .identity
     private var videoEndObserver: NSObjectProtocol?
     private var videoLoopTask: Task<Void, Never>?
+    private var tempMovieURL: URL?
     private var cameraBridge: VisionCameraBridge?
     #if canImport(ScreenCaptureKit)
       private var windowBridge: VisionWindowCaptureBridge?
     #endif
-    private let ciContext = CIContext()
+
+    /// Serializes every `BasePredictor` mutation and inference call off `@MainActor`.
+    private let inferenceQueue = DispatchQueue(label: "vision-inference-queue")
+    private let queueCIContext = CIContext()
+    private let liveState = OSAllocatedUnfairLock(
+      initialState: (busy: false, active: false, generation: UInt64(0)))
+    private let liveAdapter = LivePredictorAdapter()
 
     var currentYOLOTask: YOLOTask {
       appTasks.first { $0.name == currentTask }?.yoloTask ?? .detect
@@ -461,12 +488,22 @@
       source == .video || source == .camera || source == .window
     }
 
+    /// Snapshot image for ShareLink (static annotated image, or current display frame for live streams).
+    var shareableImage: UIImage? {
+      if let annotated = latestResult?.annotatedImage { return annotated }
+      return displayImage.map(UIImage.init(cgImage:))
+    }
+
     var eyebrowText: String {
       let entry = customModels.first { $0.identifier == currentModelIdentifier }
       let isCustom = entry?.installedExtension != nil
       let isCoreAI = (entry?.installedExtension ?? remoteModelExtension) == "aimodel"
       return "\(currentTask)\(isCustom ? " · Custom" : "")\(isCoreAI ? " · Core AI" : " · Core ML")"
         .uppercased()
+    }
+
+    isolated deinit {
+      if let tempMovieURL { try? FileManager.default.removeItem(at: tempMovieURL) }
     }
 
     func startIfNeeded() {
@@ -482,10 +519,13 @@
         }
       }
       loadDemo(.bus)
-      if let saved = customModels.first(where: {
+      if let url = pendingOpenURL {
+        pendingOpenURL = nil
+        importModel(from: url)
+      } else if let saved = customModels.first(where: {
         $0.identifier == UserDefaults.standard.string(forKey: "selectedCustomModel")
-      }), let task = appTasks.first(where: { String(describing: $0.yoloTask) == saved.task }) {
-        loadModel(entry: saved, forTask: task.name)
+      }), let task = taskName(for: saved.task) {
+        loadModel(entry: saved, forTask: task)
       } else {
         let savedTask = UserDefaults.standard.string(forKey: "selectedTask")
         let initialTask = appTasks.first { $0.name == savedTask }?.name ?? "Detect"
@@ -493,9 +533,16 @@
       }
     }
 
+    func handleOpenURL(_ url: URL) {
+      if !started || isLoadingModel {
+        pendingOpenURL = url
+      } else {
+        importModel(from: url)
+      }
+    }
+
     func selectTask(_ taskName: String) {
-      let entries = makeModelEntries(for: taskName)
-      guard let first = entries.first else { return }
+      guard let first = makeModelEntries(for: taskName).first else { return }
       if taskName == "OBB", source == .demo(.bus) {
         loadDemo(.boats)
       } else if taskName != "OBB", source == .demo(.boats) {
@@ -505,9 +552,7 @@
     }
 
     func selectCustomModel(_ entry: ModelEntry) {
-      guard
-        let task = appTasks.first(where: { String(describing: $0.yoloTask) == entry.task })?.name
-      else { return }
+      guard let task = taskName(for: entry.task) else { return }
       loadModel(entry: entry, forTask: task)
     }
 
@@ -524,7 +569,7 @@
       isLoadingModel = true
       activeLoadingEntry = entry
       downloadProgress = 0
-      selectedDetectionIndex = nil
+      invalidateResults()
 
       let yoloTask = appTasks.first { $0.name == taskName }?.yoloTask ?? .detect
       if let localURL = localModelURL(for: entry, taskName: taskName) {
@@ -540,6 +585,10 @@
           Task { @MainActor in
             guard let self else { return }
             guard success else {
+              if self.isLoadingModel {
+                self.alertMessage =
+                  "Failed to download \(processString(entry.displayName)). Check your connection and try again."
+              }
               self.finishLoad(success: false, entry: entry, taskName: taskName, predictor: nil)
               return
             }
@@ -564,9 +613,6 @@
           guard let self else { return }
           switch result {
           case .success(let predictor):
-            predictor.setConfidenceThreshold(confidence: self.confidence)
-            predictor.setIouThreshold(iou: self.iou)
-            predictor.setNumItemsThreshold(numItems: self.maxItems)
             self.finishLoad(success: true, entry: entry, taskName: taskName, predictor: predictor)
           case .failure(let error):
             self.alertMessage = "Failed to load \(entry.displayName): \(error.localizedDescription)"
@@ -585,7 +631,15 @@
       downloadProgress = 0
       loadingMessage = ""
       if success, let predictor {
-        activePredictor = predictor
+        let conf = confidence
+        let iouVal = iou
+        let maxVal = maxItems
+        inferenceQueue.async { [weak self] in
+          predictor.setConfidenceThreshold(confidence: conf)
+          predictor.setIouThreshold(iou: iouVal)
+          predictor.setNumItemsThreshold(numItems: maxVal)
+          self?.liveAdapter.predictor = predictor
+        }
         currentTask = taskName
         currentModelName =
           entry.installedURL == nil ? processString(entry.displayName) : entry.displayName
@@ -593,7 +647,12 @@
         UserDefaults.standard.set(taskName, forKey: "selectedTask")
         UserDefaults.standard.set(
           entry.installedURL == nil ? nil : entry.identifier, forKey: "selectedCustomModel")
+        invalidateResults()
         runOnCurrentStaticFrame()
+      }
+      if let queuedURL = pendingOpenURL {
+        pendingOpenURL = nil
+        importModel(from: queuedURL)
       }
     }
 
@@ -603,19 +662,30 @@
       isLoadingModel = false
       activeLoadingEntry = nil
       canCancelLoad = false
+      downloadProgress = 0
+      loadingMessage = ""
     }
 
     func thresholdsDidChange() {
-      activePredictor?.setConfidenceThreshold(confidence: confidence)
-      activePredictor?.setIouThreshold(iou: iou)
-      activePredictor?.setNumItemsThreshold(numItems: maxItems)
+      let conf = confidence
+      let iouVal = iou
+      let maxVal = maxItems
+      inferenceQueue.async { [weak self] in
+        guard let predictor = self?.liveAdapter.predictor else { return }
+        predictor.setConfidenceThreshold(confidence: conf)
+        predictor.setIouThreshold(iou: iouVal)
+        predictor.setNumItemsThreshold(numItems: maxVal)
+      }
       runOnCurrentStaticFrame()
     }
 
     // MARK: - Platform Custom Model Import
 
-    func importModel(from url: URL) {
-      guard !isLoadingModel else { return }
+    private func importModel(from url: URL) {
+      guard !isLoadingModel else {
+        pendingOpenURL = url
+        return
+      }
       isLoadingModel = true
       loadingMessage = "Checking link..."
       Task {
@@ -640,7 +710,9 @@
       guard let model = pendingImport, !isLoadingModel else { return }
       pendingImport = nil
       isLoadingModel = true
+      activeLoadingEntry = model.entry
       canCancelLoad = true
+      downloadProgress = 0
       loadingMessage = "Downloading \(model.name)..."
       ModelDownloadManager.shared.startDownload(
         url: model.downloadUrl, fileName: "\(model.exportId).zip", key: model.exportId,
@@ -648,10 +720,16 @@
       ) { [weak self] success, _ in
         Task { @MainActor in
           guard let self else { return }
+          let wasLoading = self.isLoadingModel
           self.isLoadingModel = false
+          self.activeLoadingEntry = nil
           self.canCancelLoad = false
+          self.downloadProgress = 0
+          self.loadingMessage = ""
           guard success else {
-            self.alertMessage = "Download failed. Check your connection and try a new link."
+            if wasLoading {
+              self.alertMessage = "Download failed. Check your connection and try a new link."
+            }
             return
           }
           do {
@@ -665,6 +743,8 @@
 
     // MARK: - Input Sources
 
+    private var defaultDemo: DemoScene { currentYOLOTask == .obb ? .boats : .bus }
+
     func loadDemo(_ demo: DemoScene) {
       stopLiveStreams()
       source = .demo(demo)
@@ -675,16 +755,19 @@
     }
 
     func loadPickedMedia(_ item: PhotosPickerItem) async {
+      // Check movie types first so large videos never load into RAM via Data.
+      if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
+        if let movie = try? await item.loadTransferable(type: PickedMovie.self) {
+          startVideo(url: movie.url, ownsTempFile: true)
+        }
+        return
+      }
       if let data = try? await item.loadTransferable(type: Data.self),
         let uiImage = UIImage(data: data)
       {
         stopLiveStreams()
         source = .photo
         setStaticImage(uiImage)
-        return
-      }
-      if let movie = try? await item.loadTransferable(type: PickedMovie.self) {
-        startVideo(url: movie.url)
       }
     }
 
@@ -696,8 +779,12 @@
           guard let url else { return }
           let copy = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString).appendingPathExtension(url.pathExtension)
-          try? FileManager.default.copyItem(at: url, to: copy)
-          Task { @MainActor in self?.startVideo(url: copy) }
+          do {
+            try FileManager.default.copyItem(at: url, to: copy)
+            Task { @MainActor in self?.startVideo(url: copy, ownsTempFile: true) }
+          } catch {
+            Task { @MainActor in self?.alertMessage = "Failed to open dropped video." }
+          }
         }
         return true
       }
@@ -718,64 +805,89 @@
 
     func toggleCamera() {
       if source == .camera {
-        loadDemo(currentYOLOTask == .obb ? .boats : .bus)
+        loadDemo(defaultDemo)
         return
       }
-      stopLiveStreams()
+      guard !cameraStarting else { return }
+      cameraStarting = true
       Task { [weak self] in
         let granted = await AVCaptureDevice.requestAccess(for: .video)
         guard let self else { return }
         guard granted else {
+          self.cameraStarting = false
           self.alertMessage = "Camera access was denied."
           return
         }
         let bridge = VisionCameraBridge { [weak self] pixelBuffer in
           self?.ingestLivePixelBuffer(pixelBuffer)
         }
-        guard bridge.start() else {
+        let started = await bridge.start()
+        self.cameraStarting = false
+        guard started else {
           self.alertMessage =
             "No live camera is available here. Connect an external UVC camera or enable your Persona on Apple Vision Pro."
           return
         }
+        self.stopLiveStreams()
         self.cameraBridge = bridge
         self.source = .camera
         self.isPaused = false
+        self.setLiveActive(true)
       }
     }
 
     #if canImport(ScreenCaptureKit)
       func toggleWindowCapture() {
         if source == .window {
-          loadDemo(currentYOLOTask == .obb ? .boats : .bus)
+          loadDemo(defaultDemo)
           return
         }
         stopLiveStreams()
         let bridge = VisionWindowCaptureBridge(
           onFrame: { [weak self] pixelBuffer in self?.ingestLivePixelBuffer(pixelBuffer) },
+          onCancel: { [weak self] in
+            Task { @MainActor in
+              guard let self, self.source == .window else { return }
+              self.loadDemo(self.defaultDemo)
+            }
+          },
           onError: { [weak self] message in
             Task { @MainActor in
-              self?.alertMessage = message
-              self?.loadDemo(.bus)
+              guard let self else { return }
+              self.alertMessage = message
+              self.loadDemo(self.defaultDemo)
             }
           }
         )
         windowBridge = bridge
         source = .window
         isPaused = false
+        setLiveActive(true)
         bridge.presentPicker()
       }
     #endif
 
     func togglePause() {
       isPaused.toggle()
-      if isPaused { videoPlayer?.pause() } else { videoPlayer?.play() }
+      setLiveActive(!isPaused && isLiveSource)
+      if isPaused {
+        videoPlayer?.pause()
+        videoLoopTask?.cancel()
+        videoLoopTask = nil
+      } else {
+        videoPlayer?.play()
+        if source == .video { startVideoLoop() }
+      }
     }
 
-    private func startVideo(url: URL) {
+    private func startVideo(url: URL, ownsTempFile: Bool) {
       stopLiveStreams()
+      if ownsTempFile { tempMovieURL = url }
       source = .video
       isPaused = false
-      let item = AVPlayerItem(url: url)
+      videoTransform = .identity
+      let asset = AVURLAsset(url: url)
+      let item = AVPlayerItem(asset: asset)
       let output = AVPlayerItemVideoOutput(outputSettings: [
         kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
       ])
@@ -790,22 +902,37 @@
       }
       videoPlayer = player
       videoOutput = output
+      setLiveActive(true)
+      Task { [weak self] in
+        if let track = try? await asset.loadTracks(withMediaType: .video).first,
+          let transform = try? await track.load(.preferredTransform)
+        {
+          self?.videoTransform = transform
+        }
+      }
       player.play()
+      startVideoLoop()
+    }
+
+    private func startVideoLoop() {
+      videoLoopTask?.cancel()
       videoLoopTask = Task { [weak self] in
         while !Task.isCancelled {
           try? await Task.sleep(for: .milliseconds(33))
-          guard let self, !self.isPaused, let output = self.videoOutput else { continue }
+          guard let self, !self.isPaused, let output = self.videoOutput else { return }
           let time = output.itemTime(forHostTime: CACurrentMediaTime())
           if output.hasNewPixelBuffer(forItemTime: time),
             let buffer = output.pixelBufferAndDisplayTime(forItemTime: time).pixelBuffer
           {
-            buffer.withUnsafeBuffer { self.ingestLivePixelBuffer($0) }
+            let transform = self.videoTransform
+            buffer.withUnsafeBuffer { self.ingestLivePixelBuffer($0, transform: transform) }
           }
         }
       }
     }
 
-    private func stopLiveStreams() {
+    func stopLiveStreams() {
+      setLiveActive(false)
       videoLoopTask?.cancel()
       videoLoopTask = nil
       if let videoEndObserver {
@@ -815,6 +942,11 @@
       videoPlayer?.pause()
       videoPlayer = nil
       videoOutput = nil
+      videoTransform = .identity
+      if let tempMovieURL {
+        try? FileManager.default.removeItem(at: tempMovieURL)
+        self.tempMovieURL = nil
+      }
       cameraBridge?.stop()
       cameraBridge = nil
       #if canImport(ScreenCaptureKit)
@@ -822,61 +954,176 @@
         windowBridge = nil
       #endif
       isPaused = false
+      invalidateResults()
+    }
+
+    private func setLiveActive(_ active: Bool) {
+      let gen = inferenceGeneration
+      liveState.withLock {
+        $0.active = active
+        $0.generation = gen
+      }
+    }
+
+    private func invalidateResults() {
+      inferenceGeneration &+= 1
+      let gen = inferenceGeneration
+      liveState.withLock { $0.generation = gen }
+      latestResult = nil
+      resultVersion &+= 1
+      selectedDetectionIndex = nil
     }
 
     private func setStaticImage(_ uiImage: UIImage) {
       let ci: CIImage
       if let cgImage = uiImage.cgImage {
-        ci = CIImage(cgImage: cgImage).oriented(
-          CGImagePropertyOrientation(uiImage.imageOrientation))
+        ci = CIImage(cgImage: cgImage).oriented(CGImagePropertyOrientation(uiImage.imageOrientation))
       } else if let converted = CIImage(image: uiImage) {
         ci = converted
       } else {
         return
       }
       staticCIImage = ci
-      displayImage = ciContext.createCGImage(ci, from: ci.extent)
-      selectedDetectionIndex = nil
+      displayImage = queueCIContext.createCGImage(ci, from: ci.extent)
+      frameVersion &+= 1
+      invalidateResults()
       runOnCurrentStaticFrame()
     }
 
     private func runOnCurrentStaticFrame() {
       guard !isLiveSource, let ci = staticCIImage else { return }
-      runInference(on: ci, cgImage: displayImage)
-    }
-
-    private nonisolated func ingestLivePixelBuffer(_ buffer: CVPixelBuffer) {
-      let ci = CIImage(cvPixelBuffer: buffer)
-      Task { @MainActor [weak self] in
-        guard let self, !self.isPaused, !self.inferenceInFlight else { return }
-        let cg = self.ciContext.createCGImage(ci, from: ci.extent)
-        self.runInference(on: ci, cgImage: cg)
+      if staticInferenceInFlight {
+        pendingStaticRerun = true
+        return
       }
-    }
-
-    private func runInference(on ciImage: CIImage, cgImage: CGImage?) {
-      guard let predictor = activePredictor, !inferenceInFlight else { return }
-      inferenceInFlight = true
-      Task.detached(priority: .userInitiated) {
-        let result = predictor.predictOnImage(image: ciImage)
-        await MainActor.run { [weak self] in
+      staticInferenceInFlight = true
+      pendingStaticRerun = false
+      let generation = inferenceGeneration
+      inferenceQueue.async { [weak self] in
+        guard let self, let predictor = self.liveAdapter.predictor else {
+          Task { @MainActor [weak self] in
+            self?.staticInferenceInFlight = false
+          }
+          return
+        }
+        let result = predictor.predictOnImage(image: ci)
+        Task { @MainActor [weak self] in
           guard let self else { return }
-          self.inferenceInFlight = false
-          if let cgImage { self.displayImage = cgImage }
-          self.latestResult = result
-          let ms = result.speed * 1000
-          let fps = result.speed > 0 ? 1.0 / result.speed : 0
-          self.fpsText = String(format: "%.1f FPS · %.1f ms", fps, ms)
-          let total = result.preMs + result.inferenceMs + result.postMs
-          self.breakdownText =
-            total > 0
-            ? String(
-              format: "%.1f pre · %.1f infer · %.1f post",
-              result.preMs, result.inferenceMs, result.postMs)
-            : ""
+          self.staticInferenceInFlight = false
+          if self.inferenceGeneration == generation {
+            self.publish(result: result, cgImage: nil)
+          }
+          if self.pendingStaticRerun {
+            self.pendingStaticRerun = false
+            self.runOnCurrentStaticFrame()
+          }
         }
       }
     }
+
+    /// Lock-gated live frame path: skips allocating `CIImage`/`CGImage` or hopping to `@MainActor` when busy or stopped.
+    private nonisolated func ingestLivePixelBuffer(
+      _ buffer: CVPixelBuffer, transform: CGAffineTransform = .identity
+    ) {
+      let generation: UInt64? = liveState.withLock { state in
+        guard state.active, !state.busy else { return nil }
+        state.busy = true
+        return state.generation
+      }
+      guard let generation else { return }
+
+      // Retain CVPixelBuffer safely for the serial inference queue.
+      let retainedBuffer = UncheckedSendable(buffer)
+      inferenceQueue.async { [weak self] in
+        guard let self else { return }
+        defer { self.liveState.withLock { $0.busy = false } }
+        guard let predictor = self.liveAdapter.predictor else { return }
+
+        var ci = CIImage(cvPixelBuffer: retainedBuffer.value)
+        let cgImage: CGImage?
+        let orientedBuffer: CVPixelBuffer
+        if !transform.isIdentity {
+          ci = ci.oriented(Self.exifOrientation(for: transform))
+          cgImage = self.queueCIContext.createCGImage(ci, from: ci.extent)
+          orientedBuffer = self.renderToPixelBuffer(ci) ?? retainedBuffer.value
+        } else {
+          cgImage = self.queueCIContext.createCGImage(ci, from: ci.extent)
+          orientedBuffer = retainedBuffer.value
+        }
+
+        // Real-time fast path: skips 2D annotation drawing and unused per-instance masks.
+        var captured: YOLOResult?
+        self.liveAdapter.onResult = { captured = $0 }
+        predictor.predict(
+          pixelBuffer: orientedBuffer, onResultsListener: self.liveAdapter, onInferenceTime: nil)
+        self.liveAdapter.onResult = nil
+        predictor.isUpdating = false
+        guard let result = captured else { return }
+
+        Task { @MainActor [weak self] in
+          guard let self, self.isLiveSource, !self.isPaused,
+            self.inferenceGeneration == generation
+          else { return }
+          self.selectedDetectionIndex = nil
+          self.publish(result: result, cgImage: cgImage)
+        }
+      }
+    }
+
+    private func publish(result: YOLOResult, cgImage: CGImage?) {
+      if let cgImage {
+        displayImage = cgImage
+        frameVersion &+= 1
+      }
+      latestResult = result
+      resultVersion &+= 1
+      let ms = result.speed * 1000
+      let fps = result.fps ?? (result.speed > 0 ? 1.0 / result.speed : 0)
+      fpsText = String(format: "%.1f FPS · %.1f ms", fps, ms)
+      let total = result.preMs + result.inferenceMs + result.postMs
+      breakdownText =
+        total > 0
+        ? String(
+          format: "%.1f pre · %.1f infer · %.1f post",
+          result.preMs, result.inferenceMs, result.postMs)
+        : ""
+    }
+
+    private nonisolated static func exifOrientation(for t: CGAffineTransform)
+      -> CGImagePropertyOrientation
+    {
+      if t.a == 0 && t.b == 1 && t.c == -1 && t.d == 0 { return .right }
+      if t.a == 0 && t.b == -1 && t.c == 1 && t.d == 0 { return .left }
+      if t.a == -1 && t.b == 0 && t.c == 0 && t.d == -1 { return .down }
+      return .up
+    }
+
+    private nonisolated func renderToPixelBuffer(_ image: CIImage) -> CVPixelBuffer? {
+      let width = Int(image.extent.width)
+      let height = Int(image.extent.height)
+      guard width > 0, height > 0 else { return nil }
+      var out: CVPixelBuffer?
+      CVPixelBufferCreate(
+        nil, width, height, kCVPixelFormatType_32BGRA,
+        [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &out)
+      guard let out else { return nil }
+      let translated = image.transformed(
+        by: CGAffineTransform(translationX: -image.extent.minX, y: -image.extent.minY))
+      queueCIContext.render(translated, to: out)
+      return out
+    }
+  }
+
+  private struct UncheckedSendable<T>: @unchecked Sendable {
+    let value: T
+    init(_ value: T) { self.value = value }
+  }
+
+  private final class LivePredictorAdapter: ResultsListener, @unchecked Sendable {
+    /// Accessed exclusively on `inferenceQueue`.
+    var predictor: BasePredictor?
+    var onResult: ((YOLOResult) -> Void)?
+    func on(result: YOLOResult) { onResult?(result) }
   }
 
   private struct PickedMovie: Transferable {
@@ -906,29 +1153,38 @@
       self.onFrame = onFrame
     }
 
-    func start() -> Bool {
-      let external = AVCaptureDevice.DiscoverySession(
-        deviceTypes: [.external, .builtInWideAngleCamera], mediaType: .video, position: .unspecified
-      ).devices.first
-      guard let device = external ?? AVCaptureDevice.systemPreferredCamera,
-        let input = try? AVCaptureDeviceInput(device: device),
-        session.canAddInput(input)
-      else { return false }
-
-      let output = AVCaptureVideoDataOutput()
-      output.alwaysDiscardsLateVideoFrames = true
-      output.videoSettings = [
-        kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
-      ]
-      output.setSampleBufferDelegate(self, queue: queue)
-      guard session.canAddOutput(output) else { return false }
-
-      session.beginConfiguration()
-      session.addInput(input)
-      session.addOutput(output)
-      session.commitConfiguration()
-      queue.async { [session] in session.startRunning() }
-      return true
+    func start() async -> Bool {
+      await withCheckedContinuation { continuation in
+        queue.async { [self] in
+          let external = AVCaptureDevice.DiscoverySession(
+            deviceTypes: [.external, .builtInWideAngleCamera], mediaType: .video,
+            position: .unspecified
+          ).devices.first
+          guard let device = external ?? AVCaptureDevice.systemPreferredCamera,
+            let input = try? AVCaptureDeviceInput(device: device),
+            session.canAddInput(input)
+          else {
+            continuation.resume(returning: false)
+            return
+          }
+          let output = AVCaptureVideoDataOutput()
+          output.alwaysDiscardsLateVideoFrames = true
+          output.videoSettings = [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
+          ]
+          output.setSampleBufferDelegate(self, queue: queue)
+          guard session.canAddOutput(output) else {
+            continuation.resume(returning: false)
+            return
+          }
+          session.beginConfiguration()
+          session.addInput(input)
+          session.addOutput(output)
+          session.commitConfiguration()
+          session.startRunning()
+          continuation.resume(returning: true)
+        }
+      }
     }
 
     func stop() {
@@ -945,18 +1201,21 @@
   #if canImport(ScreenCaptureKit)
     /// Streams any user-picked visionOS 27 window into the YOLO inference pipeline via ScreenCaptureKit.
     private final class VisionWindowCaptureBridge: NSObject, SCContentSharingPickerObserver,
-      SCStreamOutput, @unchecked Sendable
+      SCStreamOutput, SCStreamDelegate, @unchecked Sendable
     {
       private let queue = DispatchQueue(label: "vision-window-capture")
       private let onFrame: @Sendable (CVPixelBuffer) -> Void
+      private let onCancel: @Sendable () -> Void
       private let onError: @Sendable (String) -> Void
-      private var stream: SCStream?
+      private let streamLock = OSAllocatedUnfairLock<SCStream?>(initialState: nil)
 
       init(
         onFrame: @escaping @Sendable (CVPixelBuffer) -> Void,
+        onCancel: @escaping @Sendable () -> Void,
         onError: @escaping @Sendable (String) -> Void
       ) {
         self.onFrame = onFrame
+        self.onCancel = onCancel
         self.onError = onError
       }
 
@@ -968,25 +1227,35 @@
         picker.present()
       }
 
+      @MainActor
       func stop() {
-        SCContentSharingPicker.shared.remove(self)
-        let active = stream
-        stream = nil
+        let picker = SCContentSharingPicker.shared
+        picker.remove(self)
+        picker.isActive = false
+        let active = streamLock.withLock { s -> SCStream? in
+          defer { s = nil }
+          return s
+        }
         Task { try? await active?.stopCapture() }
       }
 
       func contentSharingPicker(_: SCContentSharingPicker, didCancelFor _: SCStream?) {
-        onError("Window capture cancelled.")
+        Task { @MainActor in self.stop() }
+        onCancel()
       }
 
       func contentSharingPicker(
         _: SCContentSharingPicker, didUpdateWith filter: SCContentFilter, for _: SCStream?
       ) {
-        let stream = SCStream(filter: filter, configuration: SCStreamConfiguration(), delegate: nil)
-        self.stream = stream
+        let stream = SCStream(filter: filter, configuration: SCStreamConfiguration(), delegate: self)
+        let previous = streamLock.withLock { s -> SCStream? in
+          defer { s = stream }
+          return s
+        }
         do {
           try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
           Task {
+            try? await previous?.stopCapture()
             do { try await stream.startCapture() } catch {
               self.onError("Window capture failed: \(error.localizedDescription)")
             }
@@ -997,15 +1266,25 @@
       }
 
       func contentSharingPickerStartDidFailWithError(_ error: any Error) {
+        Task { @MainActor in self.stop() }
         onError("Window capture failed: \(error.localizedDescription)")
+      }
+
+      func stream(_: SCStream, didStopWithError error: any Error) {
+        Task { @MainActor in self.stop() }
+        onCancel()
       }
 
       func stream(
         _: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType
       ) {
-        guard type == .screen, let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else {
-          return
-        }
+        guard type == .screen,
+          let attachments = CMSampleBufferGetSampleAttachmentsArray(
+            sampleBuffer, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
+          let statusRaw = attachments.first?[.status] as? Int,
+          SCFrameStatus(rawValue: statusRaw) == .complete,
+          let buffer = CMSampleBufferGetImageBuffer(sampleBuffer)
+        else { return }
         onFrame(buffer)
       }
     }

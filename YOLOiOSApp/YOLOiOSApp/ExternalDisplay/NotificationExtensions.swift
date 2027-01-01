@@ -1,6 +1,7 @@
 // Ultralytics 🚀 AGPL-3.0 License - https://ultralytics.com/license
 
-import Foundation
+#if !os(visionOS)
+  import Foundation
 
 // Notification names used to coordinate the iPhone and external-display scenes.
 extension Notification.Name {
@@ -8,5 +9,6 @@ extension Notification.Name {
   static let externalDisplayDisconnected = Notification.Name("ExternalDisplayDisconnected")
   static let externalDisplayReady = Notification.Name("ExternalDisplayReady")
   static let modelDidChange = Notification.Name("ModelDidChange")
-  static let thresholdDidChange = Notification.Name("ThresholdDidChange")
-}
+    static let thresholdDidChange = Notification.Name("ThresholdDidChange")
+  }
+#endif

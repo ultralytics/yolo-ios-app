@@ -88,7 +88,7 @@ struct MobileModelImport: Decodable {
       ["coreml", "coreai"].contains(model.format),
       model.filename
         == "\(model.exportId).\(model.format == "coreai" ? "aimodel.zip" : "mlpackage.zip")",
-      appTasks.contains(where: { String(describing: $0.yoloTask) == model.task }),
+      taskName(for: model.task) != nil,
       model.downloadUrl.scheme == "https", model.size > 0,
       dateFormatter.date(from: model.expiresAt).map({ $0 > Date() }) == true
     else {

@@ -131,9 +131,8 @@ private func renderWithBackground(
   targetSize: CGSize? = nil,
   _ body: (CGContext, CGSize) -> Void
 ) -> UIImage? {
-  let context = CIContext(options: nil)
   let extent = ciImage.extent
-  guard let cgImage = context.createCGImage(ciImage, from: extent) else {
+  guard let cgImage = BasePredictor.ciContext.createCGImage(ciImage, from: extent) else {
     YOLOLog.error("Failed to create CGImage from CIImage")
     return nil
   }
@@ -588,9 +587,7 @@ func drawSinglePersonKeypoints(
       points[i] = (point, conf)
 
       // COCO-17 keypoints use the pose palette; any other layout cycles the class palette
-      let color =
-        numKeypoints == 17
-        ? posePalette[kptColorIndices[i]] : ultralyticsColors[i % ultralyticsColors.count]
+      let color = Keypoints.keypointColor(at: i, count: numKeypoints)
       drawCircle(on: layer, at: point, radius: radius, color: color)
     }
   }
@@ -599,7 +596,7 @@ func drawSinglePersonKeypoints(
     // Only draw skeleton if we have the standard 17 keypoints
     // For other keypoint counts, skeleton connectivity would need model-specific configuration
     if numKeypoints == 17 {
-      for (index, bone) in skeleton.enumerated() {
+      for (index, bone) in Keypoints.skeleton.enumerated() {
         let (startIdx, endIdx) = (bone[0] - 1, bone[1] - 1)
 
         guard startIdx < points.count, endIdx < points.count else {
@@ -614,7 +611,7 @@ func drawSinglePersonKeypoints(
 
         if startConf >= confThreshold && endConf >= confThreshold {
           drawLine(
-            on: layer, from: startPoint, to: endPoint, color: posePalette[limbColorIndices[index]],
+            on: layer, from: startPoint, to: endPoint, color: Keypoints.limbColor(at: index),
             lineWidth: lineWidth)
         }
       }

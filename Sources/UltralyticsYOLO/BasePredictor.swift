@@ -371,6 +371,16 @@ public class BasePredictor: Predictor, @unchecked Sendable {
     onInferenceTime: InferenceTimeListener?
   ) {
     guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+    predict(
+      pixelBuffer: pixelBuffer, onResultsListener: onResultsListener,
+      onInferenceTime: onInferenceTime)
+  }
+
+  /// Runs real-time inference on a pixel buffer without 2D annotation rendering and delivers results via callbacks.
+  public func predict(
+    pixelBuffer: CVPixelBuffer, onResultsListener: ResultsListener?,
+    onInferenceTime: InferenceTimeListener?
+  ) {
     currentOnResultsListener = onResultsListener
     currentOnInferenceTimeListener = onInferenceTime
     currentOriginalImage = capturesOriginalImage ? makeUIImage(from: pixelBuffer) : nil

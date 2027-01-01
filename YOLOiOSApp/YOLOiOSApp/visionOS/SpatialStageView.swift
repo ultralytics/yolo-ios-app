@@ -65,7 +65,9 @@ struct SpatialStageView: View {
       SpatialTapGesture(count: 2).targetedToAnyEntity()
         .onEnded { _ in resetTransform(for: controller.currentYOLOTask) }
     )
-    .onChange(of: controller.resetViewToken) { _, _ in resetTransform(for: controller.currentYOLOTask) }
+    .onChange(of: controller.resetViewToken) { _, _ in
+      resetTransform(for: controller.currentYOLOTask)
+    }
     .onChange(of: controller.currentYOLOTask) { _, task in resetTransform(for: task) }
   }
 
@@ -274,7 +276,9 @@ private final class SpatialStageRenderer {
       return
     }
 
-    let count = task == .obb ? result.obb.count : (task == .detect || task == .segment ? result.boxes.count : 0)
+    let count =
+      task == .obb
+      ? result.obb.count : (task == .detect || task == .segment ? result.boxes.count : 0)
     let activeSelection = selectedIndex.flatMap { $0 < count ? $0 : nil }
     let key = "\(task):\(resultVersion):\(activeSelection ?? -1):\(stageSize.x):\(stageSize.y)"
     guard key != lastOverlayKey else { return }
@@ -315,7 +319,9 @@ private final class SpatialStageRenderer {
     rodPool.hideUnused(from: 0)
     jointPool.hideUnused(from: 0)
     for i in pills..<pillSlots.count { pillSlots[i].entity.isEnabled = false }
-    if let pins { for i in pins..<depthPinSlots.count { depthPinSlots[i].entity.isEnabled = false } }
+    if let pins {
+      for i in pins..<depthPinSlots.count { depthPinSlots[i].entity.isEnabled = false }
+    }
   }
 
   private func fittedSize(for size: CGSize) -> SIMD2<Float> {
@@ -350,8 +356,11 @@ private final class SpatialStageRenderer {
       desc.indexCapacity = indexCount
       desc.indexType = .uint32
       desc.vertexAttributes = [
-        .init(semantic: .position, format: .float3, offset: MemoryLayout<ReliefVertex>.offset(of: \.position)!),
-        .init(semantic: .uv0, format: .float2, offset: MemoryLayout<ReliefVertex>.offset(of: \.uv)!),
+        .init(
+          semantic: .position, format: .float3,
+          offset: MemoryLayout<ReliefVertex>.offset(of: \.position)!),
+        .init(
+          semantic: .uv0, format: .float2, offset: MemoryLayout<ReliefVertex>.offset(of: \.uv)!),
       ]
       desc.vertexLayouts = [.init(bufferIndex: 0, bufferStride: MemoryLayout<ReliefVertex>.stride)]
       guard let created = try? LowLevelMesh(descriptor: desc) else { return }
@@ -362,7 +371,9 @@ private final class SpatialStageRenderer {
           for c in 0..<(cols - 1) {
             let tl = UInt32(r * cols + c)
             let (tr, bl, br) = (tl + 1, tl + UInt32(cols), tl + UInt32(cols) + 1)
-            (idx[k], idx[k + 1], idx[k + 2], idx[k + 3], idx[k + 4], idx[k + 5]) = (tl, bl, tr, tr, bl, br)
+            (idx[k], idx[k + 1], idx[k + 2], idx[k + 3], idx[k + 4], idx[k + 5]) = (
+              tl, bl, tr, tr, bl, br
+            )
             k += 6
           }
         }
@@ -434,7 +445,8 @@ private final class SpatialStageRenderer {
       }
     }
     reliefEntity.isEnabled = true
-    placeDepthPins(heights: heights, depths: sampledDepths, cols: cols, rows: rows, stageSize: stageSize)
+    placeDepthPins(
+      heights: heights, depths: sampledDepths, cols: cols, rows: rows, stageSize: stageSize)
   }
 
   /// Preserves crisp photographic surface detail through the vibrant jet metric depth colormap.
@@ -446,7 +458,9 @@ private final class SpatialStageRenderer {
         y: photoCI.extent.height / max(depthCI.extent.height, 1)))
     let luminance = photoCI.applyingFilter(
       "CIColorControls",
-      parameters: [kCIInputSaturationKey: 0.0, kCIInputBrightnessKey: 0.08, kCIInputContrastKey: 1.15])
+      parameters: [
+        kCIInputSaturationKey: 0.0, kCIInputBrightnessKey: 0.08, kCIInputContrastKey: 1.15,
+      ])
     let blended = luminance.applyingFilter(
       "CISoftLightBlendMode", parameters: [kCIInputBackgroundImageKey: scaledDepth])
     return Self.ciContext.createCGImage(blended, from: photoCI.extent) ?? colormap
@@ -464,8 +478,14 @@ private final class SpatialStageRenderer {
     var used = 0
     for (rRange, cRange, preferFar) in regions {
       var (bestR, bestC, bestDepth) = (-1, -1, preferFar ? Float(0) : Float.greatestFiniteMagnitude)
-      for r in stride(from: Int(rRange.lowerBound * Float(rows - 1)), through: Int(rRange.upperBound * Float(rows - 1)), by: 2) {
-        for c in stride(from: Int(cRange.lowerBound * Float(cols - 1)), through: Int(cRange.upperBound * Float(cols - 1)), by: 2) {
+      for r in stride(
+        from: Int(rRange.lowerBound * Float(rows - 1)),
+        through: Int(rRange.upperBound * Float(rows - 1)), by: 2)
+      {
+        for c in stride(
+          from: Int(cRange.lowerBound * Float(cols - 1)),
+          through: Int(cRange.upperBound * Float(cols - 1)), by: 2)
+        {
           let d = depths[r * cols + c]
           guard d > 1e-4, preferFar ? d > bestDepth : d < bestDepth else { continue }
           (bestR, bestC, bestDepth) = (r, c, d)
@@ -546,7 +566,9 @@ private final class SpatialStageRenderer {
       let wallHeight: Float = min(0.036, 0.014 + span * 0.04) + (isSelected ? 0.012 : 0)
       let top = base.map { SIMD3<Float>($0.x, $0.y, $0.z + wallHeight) }
       for i in 0..<4 {
-        placeWall(from: base[i], to: base[(i + 1) % 4], height: wallHeight, color: color.color, dimmed: dimmed)
+        placeWall(
+          from: base[i], to: base[(i + 1) % 4], height: wallHeight, color: color.color,
+          dimmed: dimmed)
       }
       addWireframe(
         corners: top, color: color.color, thickness: isSelected ? 0.0068 : 0.0046, dimmed: dimmed)
@@ -574,7 +596,9 @@ private final class SpatialStageRenderer {
         let pos = SIMD3<Float>((pt.x - 0.5) * stageSize.x, (0.5 - pt.y) * stageSize.y, z)
         points[i] = pos
         let joint = jointPool.borrow(in: overlayRoot)
-        joint.model?.materials = [cachedUnlit(for: Keypoints.keypointColor(at: i, count: count), opacity: 1)]
+        joint.model?.materials = [
+          cachedUnlit(for: Keypoints.keypointColor(at: i, count: count), opacity: 1)
+        ]
         joint.position = pos
         joint.scale = SIMD3<Float>(repeating: 0.0072)
         joint.isEnabled = true
@@ -589,7 +613,8 @@ private final class SpatialStageRenderer {
     }
   }
 
-  private func addWireframe(corners: [SIMD3<Float>], color: UIColor, thickness: Float, dimmed: Bool) {
+  private func addWireframe(corners: [SIMD3<Float>], color: UIColor, thickness: Float, dimmed: Bool)
+  {
     let opacity: Float = dimmed ? 0.22 : 0.96
     for i in 0..<corners.count {
       placeSegment(
@@ -654,7 +679,10 @@ private final class SpatialStageRenderer {
       pillSlots.append((entity, state))
     }
     let entry = pillSlots[index]
-    (entry.state.text, entry.state.color, entry.state.isSelected, entry.state.dimmed, entry.state.onTap) =
+    (
+      entry.state.text, entry.state.color, entry.state.isSelected, entry.state.dimmed,
+      entry.state.onTap
+    ) =
       (text, color, isSelected, dimmed, onTap)
     entry.entity.position = position
     entry.entity.isEnabled = true
@@ -682,7 +710,8 @@ private struct DetectionGlassPill: View {
     }
     .buttonStyle(.plain)
     .background(
-      state.isSelected ? Color(uiColor: state.color.color).opacity(0.92) : Color.black.opacity(0.72),
+      state.isSelected
+        ? Color(uiColor: state.color.color).opacity(0.92) : Color.black.opacity(0.72),
       in: Capsule()
     )
     .foregroundStyle(state.isSelected ? Color(uiColor: state.color.textColor) : .white)

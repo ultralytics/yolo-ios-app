@@ -7,6 +7,7 @@
 //  attachments are pooled and updated in place for smooth live streams.
 
 import CoreGraphics
+import CoreImage
 import Metal
 import Observation
 import RealityKit
@@ -144,9 +145,11 @@ private final class SpatialStageRenderer {
   private var lastMaskResultVersion: UInt64 = .max
   private var lastOverlayKey = ""
   private var lastReliefKey = ""
+  private var lastReliefTextureKey = ""
 
-  private static let stageMaxWidth: Float = 1.20
-  private static let stageMaxHeight: Float = 0.675
+  private static let ciContext = CIContext()
+  private static let stageMaxWidth: Float = 1.40
+  private static let stageMaxHeight: Float = 0.788
   private static let reliefCols = 96
   private static let reliefRows = 72
 
@@ -198,6 +201,7 @@ private final class SpatialStageRenderer {
       lastMaskResultVersion = .max
       lastOverlayKey = ""
       lastReliefKey = ""
+      lastReliefTextureKey = ""
       return
     }
 
@@ -225,6 +229,7 @@ private final class SpatialStageRenderer {
     reliefEntity.isEnabled = false
     hideDepthPins(from: 0)
     lastReliefKey = ""
+    lastReliefTextureKey = ""
     slabEntity.isEnabled = true
 
     // Update RGB canvas texture in place when a new frame arrives.
@@ -531,21 +536,44 @@ private final class SpatialStageRenderer {
           max: SIMD3<Float>(stageSize.x / 2, stageSize.y / 2, reliefDepth / 2)))
     ])
 
-    let textureImage = (showColormap ? depthMap.image : nil) ?? image
-    updateTexture(
-      cgImage: textureImage, slot: &reliefTexture, dims: &reliefTextureDims,
-      task: &reliefUploadTask
-    ) { [weak self] texture in
-      var material = SimpleMaterial()
-      material.color = .init(texture: .init(texture))
-      material.roughness = 0.65
-      material.metallic = 0.0
-      self?.reliefEntity.model = ModelComponent(mesh: resource, materials: [material])
+    let textureKey = "\(frameVersion):\(resultVersion):\(showColormap)"
+    if textureKey != lastReliefTextureKey {
+      lastReliefTextureKey = textureKey
+      let textureImage =
+        showColormap
+        ? depthMap.image.map { shadedDepthImage(colormap: $0, photo: image) } ?? image
+        : image
+      updateTexture(
+        cgImage: textureImage, slot: &reliefTexture, dims: &reliefTextureDims,
+        task: &reliefUploadTask
+      ) { [weak self] texture in
+        var material = SimpleMaterial()
+        material.color = .init(texture: .init(texture))
+        material.roughness = 0.55
+        material.metallic = 0.0
+        self?.reliefEntity.model = ModelComponent(mesh: resource, materials: [material])
+      }
     }
     reliefEntity.isEnabled = true
 
     placeDepthPins(
       heights: heights, depths: sampledDepths, cols: cols, rows: rows, stageSize: stageSize)
+  }
+
+  /// Preserves crisp photographic surface highlights and shadows through the jet metric depth colormap.
+  private func shadedDepthImage(colormap: CGImage, photo: CGImage) -> CGImage {
+    let depthCI = CIImage(cgImage: colormap)
+    let photoCI = CIImage(cgImage: photo)
+    let sx = photoCI.extent.width / max(depthCI.extent.width, 1)
+    let sy = photoCI.extent.height / max(depthCI.extent.height, 1)
+    let scaledDepth = depthCI.transformed(by: CGAffineTransform(scaleX: sx, y: sy))
+    let luminance = photoCI.applyingFilter(
+      "CIColorControls",
+      parameters: [kCIInputSaturationKey: 0.0, kCIInputContrastKey: 1.25])
+    let blended = luminance.applyingFilter(
+      "CIOverlayBlendMode",
+      parameters: [kCIInputBackgroundImageKey: scaledDepth])
+    return Self.ciContext.createCGImage(blended, from: photoCI.extent) ?? colormap
   }
 
   /// Places four pooled metric distance pins touching the real relief surface across distinct scene zones.
@@ -598,7 +626,7 @@ private final class SpatialStageRenderer {
       slot.state.text =
         bestDepth >= 10
         ? String(format: "%.1f m", bestDepth) : String(format: "%.2f m", bestDepth)
-      slot.entity.position = [x, y + 0.038, z + 0.012]
+      slot.entity.position = [x, y + 0.056, z + 0.016]
       slot.entity.isEnabled = true
       used += 1
     }
@@ -634,14 +662,14 @@ private final class SpatialStageRenderer {
           SIMD3<Float>(maxX, botY, z),
           SIMD3<Float>(minX, botY, z),
         ],
-        color: color.color, thickness: isSelected ? 0.006 : 0.004, dimmed: dimmed)
+        color: color.color, thickness: isSelected ? 0.0076 : 0.0052, dimmed: dimmed)
 
       if activePills < Self.maxPills {
         let label = DetectionLabelStyle.text(className: box.cls, confidence: CGFloat(box.conf))
         let clampedX = max(-stageSize.x * 0.44, min(stageSize.x * 0.44, (minX + maxX) * 0.5))
         placePill(
           slot: &activePills, text: label, color: color,
-          position: [clampedX, topY + 0.024, z + 0.012],
+          position: [clampedX, topY + 0.032, z + 0.014],
           isSelected: isSelected, dimmed: dimmed, onTap: { onSelect(index) })
       }
     }
@@ -665,7 +693,7 @@ private final class SpatialStageRenderer {
       let label = DetectionLabelStyle.text(className: box.cls, confidence: CGFloat(box.conf))
       placePill(
         slot: &activePills, text: label, color: color,
-        position: [clampedX, topY + 0.022, 0.042 + (isSelected ? 0.018 : 0)],
+        position: [clampedX, topY + 0.030, 0.044 + (isSelected ? 0.018 : 0)],
         isSelected: isSelected, dimmed: dimmed, onTap: { onSelect(index) })
     }
   }
@@ -702,7 +730,7 @@ private final class SpatialStageRenderer {
         placeWall(from: a, to: b, height: wallHeight, color: color.color, dimmed: dimmed)
       }
       addWireframe(
-        corners: topCorners, color: color.color, thickness: isSelected ? 0.0055 : 0.0036,
+        corners: topCorners, color: color.color, thickness: isSelected ? 0.0068 : 0.0046,
         dimmed: dimmed)
 
       if activePills < maxOBBPills {
@@ -712,7 +740,7 @@ private final class SpatialStageRenderer {
           className: item.cls, confidence: CGFloat(item.confidence))
         placePill(
           slot: &activePills, text: label, color: color,
-          position: [clampedX, topPoint.y + 0.022, topPoint.z + 0.014],
+          position: [clampedX, topPoint.y + 0.030, topPoint.z + 0.016],
           isSelected: isSelected, dimmed: dimmed, onTap: { onSelect(index) })
       }
     }
@@ -733,14 +761,14 @@ private final class SpatialStageRenderer {
         if let box, !box.contains(CGPoint(x: CGFloat(pt.x), y: CGFloat(pt.y))) { continue }
         let pos = SIMD3<Float>((pt.x - 0.5) * stageSize.x, (0.5 - pt.y) * stageSize.y, z)
         points[i] = pos
-        placeJoint(at: pos, radius: 0.0085, color: Keypoints.keypointColor(at: i, count: count))
+        placeJoint(at: pos, radius: 0.010, color: Keypoints.keypointColor(at: i, count: count))
       }
       guard count == 17 else { continue }
       for (limbIndex, bone) in Keypoints.skeleton.enumerated() {
         let a = bone[0] - 1
         let b = bone[1] - 1
         guard a < count, b < count, let start = points[a], let end = points[b] else { continue }
-        placeRod(from: start, to: end, radius: 0.0045, color: Keypoints.limbColor(at: limbIndex))
+        placeRod(from: start, to: end, radius: 0.0054, color: Keypoints.limbColor(at: limbIndex))
       }
     }
   }
@@ -819,7 +847,7 @@ private final class SpatialStageRenderer {
     let length = simd_length(delta)
     guard length > 0.001 else { return }
     let wall = borrowBar()
-    wall.model?.materials = [cachedUnlit(for: color, opacity: dimmed ? 0.08 : 0.26)]
+    wall.model?.materials = [cachedUnlit(for: color, opacity: dimmed ? 0.08 : 0.30)]
     wall.position = SIMD3<Float>((a.x + b.x) * 0.5, (a.y + b.y) * 0.5, a.z + height * 0.5)
     wall.scale = SIMD3<Float>(length, 0.0014, height)
     wall.orientation = simd_quatf(angle: atan2(delta.y, delta.x), axis: [0, 0, 1])
@@ -911,21 +939,21 @@ private struct DetectionGlassPill: View {
   var body: some View {
     Button(action: { state.onTap() }) {
       Text(state.text)
-        .font(.system(size: 16, weight: .semibold))
+        .font(.system(size: 22, weight: .semibold))
         .lineLimit(1)
-        .padding(.horizontal, 13)
-        .padding(.vertical, 6)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
     }
     .buttonStyle(.plain)
     .background(
       state.isSelected
-        ? Color(uiColor: state.color.color).opacity(0.92) : Color.black.opacity(0.62),
+        ? Color(uiColor: state.color.color).opacity(0.92) : Color.black.opacity(0.72),
       in: Capsule()
     )
     .foregroundStyle(state.isSelected ? Color(uiColor: state.color.textColor) : .white)
     .overlay(
       Capsule().strokeBorder(
-        Color(uiColor: state.color.color).opacity(0.92), lineWidth: state.isSelected ? 2 : 1.4)
+        Color(uiColor: state.color.color).opacity(0.95), lineWidth: state.isSelected ? 2.6 : 1.8)
     )
     .opacity(state.dimmed ? 0.35 : 1.0)
     .hoverEffect()
@@ -944,18 +972,18 @@ private struct DepthSurfacePin: View {
   var body: some View {
     VStack(spacing: 0) {
       Text(state.text)
-        .font(.system(size: 15, weight: .semibold).monospacedDigit())
+        .font(.system(size: 22, weight: .semibold).monospacedDigit())
         .foregroundStyle(.white)
-        .padding(.horizontal, 11)
-        .padding(.vertical, 5)
-        .background(Color.black.opacity(0.62), in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.white.opacity(0.45), lineWidth: 1))
+        .padding(.horizontal, 14)
+        .padding(.vertical, 7)
+        .background(Color.black.opacity(0.72), in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.white.opacity(0.55), lineWidth: 1.5))
       Rectangle()
-        .fill(Color.white.opacity(0.85))
-        .frame(width: 1.5, height: 18)
+        .fill(Color.white.opacity(0.90))
+        .frame(width: 2.2, height: 26)
       Circle()
         .fill(.white)
-        .frame(width: 6, height: 6)
+        .frame(width: 8, height: 8)
     }
   }
 }

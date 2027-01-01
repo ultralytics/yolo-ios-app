@@ -27,7 +27,7 @@ struct YOLOVisionApp: App {
         .onOpenURL { url in controller.handleOpenURL(url) }
     }
     .windowStyle(.volumetric)
-    .defaultSize(width: 1.40, height: 0.80, depth: 0.60, in: .meters)
+    .defaultSize(width: 1.62, height: 0.92, depth: 0.68, in: .meters)
   }
 }
 
@@ -124,14 +124,14 @@ private struct VisionContentView: View {
           .renderingMode(.template)
           .resizable()
           .scaledToFit()
-          .frame(width: 128)
+          .frame(width: 136)
           .foregroundStyle(.white)
           .padding(.horizontal, 14)
           .padding(.top, 10)
           .padding(.bottom, 4)
           .accessibilityLabel("Ultralytics YOLO")
         Divider()
-          .frame(width: 128)
+          .frame(width: 136)
           .padding(.horizontal, 14)
           .padding(.bottom, 4)
       }
@@ -142,14 +142,14 @@ private struct VisionContentView: View {
         } label: {
           HStack(spacing: 12) {
             Image(systemName: task.symbol)
-              .font(.system(size: 16, weight: .medium))
-              .frame(width: 22)
+              .font(.system(size: 17, weight: .medium))
+              .frame(width: 24)
             Text(task.name)
-              .font(.system(size: 15, weight: selected ? .semibold : .regular))
+              .font(.system(size: 16, weight: selected ? .semibold : .regular))
               .lineLimit(1)
           }
           .foregroundStyle(selected ? .white : .secondary)
-          .frame(width: 128, alignment: .leading)
+          .frame(width: 136, alignment: .leading)
           .padding(.horizontal, 14)
           .padding(.vertical, 10)
           .background(
@@ -399,7 +399,8 @@ private struct VisionContentView: View {
         .foregroundStyle(.secondary)
         .fixedSize(horizontal: true, vertical: false)
       Slider(value: value, in: range)
-        .frame(width: 150)
+        .frame(width: 160)
+        .controlSize(.small)
         .tint(.white)
         .onChange(of: value.wrappedValue) { _, _ in onChange() }
       Text(String(format: format, value.wrappedValue))
@@ -1328,17 +1329,11 @@ final class VisionModelController {
     pendingStaticRerun = false
     let generation = inferenceGeneration
     inferenceQueue.async { [weak self] in
-      guard let self, let predictor = self.predictorBox.predictor else {
-        Task { @MainActor [weak self] in
-          self?.staticInferenceInFlight = false
-        }
-        return
-      }
-      let result = predictor.predictOnImage(image: ci)
+      let result = self?.predictorBox.predictor?.predictOnImage(image: ci)
       Task { @MainActor [weak self] in
         guard let self else { return }
         self.staticInferenceInFlight = false
-        if self.inferenceGeneration == generation {
+        if let result, self.inferenceGeneration == generation {
           self.publish(result: result, cgImage: nil)
         }
         if self.pendingStaticRerun {

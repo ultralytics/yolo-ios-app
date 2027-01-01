@@ -60,7 +60,7 @@ struct MobileModelImport: Decodable {
       throw NSError(
         domain: "ModelImport", code: 0,
         userInfo: [
-          NSLocalizedDescriptionKey: "Scan a model QR code from Ultralytics Platform."
+          NSLocalizedDescriptionKey: "Use a model link or QR code from Ultralytics Platform."
         ])
     }
     var request = URLRequest(
@@ -78,7 +78,7 @@ struct MobileModelImport: Decodable {
         domain: "ModelImport", code: 1,
         userInfo: [
           NSLocalizedDescriptionKey:
-            "Import link expired or unavailable. Create a new QR code in Platform."
+            "Import link expired or unavailable. Create a new link or QR code in Platform."
         ])
     }
     let model = try JSONDecoder().decode(Self.self, from: data)

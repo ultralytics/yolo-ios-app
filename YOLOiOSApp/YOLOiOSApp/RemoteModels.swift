@@ -11,14 +11,14 @@
 import Foundation
 import UltralyticsYOLO
 
-let appTasks: [(name: String, shortName: String, folder: String, yoloTask: YOLOTask)] = [
-  ("Detect", "Det", "Models/Detect", .detect),
-  ("Segment", "Seg", "Models/Segment", .segment),
-  ("Semantic", "Sem", "Models/Semantic", .semantic),
-  ("Depth", "Depth", "Models/Depth", .depth),
-  ("Classify", "Cls", "Models/Classify", .classify),
-  ("Pose", "Pose", "Models/Pose", .pose),
-  ("OBB", "OBB", "Models/OBB", .obb),
+let appTasks: [(name: String, symbol: String, folder: String, yoloTask: YOLOTask)] = [
+  ("Detect", "viewfinder", "Models/Detect", .detect),
+  ("Segment", "lasso", "Models/Segment", .segment),
+  ("Semantic", "square.3.layers.3d", "Models/Semantic", .semantic),
+  ("Depth", "cube", "Models/Depth", .depth),
+  ("Classify", "tag", "Models/Classify", .classify),
+  ("Pose", "figure.run", "Models/Pose", .pose),
+  ("OBB", "rotate.right", "Models/OBB", .obb),
 ]
 
 let platformExportGuideURL = URL(

@@ -1,9 +1,10 @@
 // Ultralytics 🚀 AGPL-3.0 License - https://ultralytics.com/license
 
-//  SpatialStageView renders YOLO inference results in a visionOS volumetric RealityView: a live 3D sculptural depth
-//  relief mesh for depth estimation, and depth-separated 3D wireframes, floating mask planes, 3D pose skeletons, and
-//  gaze-reactive glass label attachments for all other tasks. All meshes, textures, materials, and SwiftUI attachments
-//  are pooled and updated in place so 30 FPS live streams incur minimal per-frame allocation.
+//  SpatialStageView renders YOLO inference results in a visionOS volumetric RealityView: a frameless 16:9 spatial
+//  canvas where each task's output physically leaves the glass — staggered 3D detection frames, glossy cylindrical 3D
+//  pose skeletons, lifted segmentation masks, sculpted LowLevelMesh 3D metric depth relief with surface distance pins,
+//  and a drafting-table OBB view with extruded translucent glass walls. All meshes, textures, materials, and SwiftUI
+//  attachments are pooled and updated in place for smooth live streams.
 
 import CoreGraphics
 import Metal
@@ -15,7 +16,7 @@ import UltralyticsYOLO
 struct SpatialStageView: View {
   @Bindable var controller: VisionModelController
 
-  @State private var yaw: Float = 0
+  @State private var yaw: Float = 0.14
   @State private var pitch: Float = 0
   @State private var dragStartAngles: (yaw: Float, pitch: Float)?
   @State private var zoom: Float = 1.0
@@ -51,8 +52,8 @@ struct SpatialStageView: View {
         .onChanged { value in
           if dragStartAngles == nil { dragStartAngles = (yaw, pitch) }
           guard let start = dragStartAngles else { return }
-          yaw = max(-0.50, min(0.50, start.yaw + Float(value.translation.width) * 0.005))
-          pitch = max(-0.45, min(0.45, start.pitch + Float(value.translation.height) * 0.005))
+          yaw = max(-0.55, min(0.55, start.yaw + Float(value.translation.width) * 0.005))
+          pitch = max(-0.52, min(0.45, start.pitch + Float(value.translation.height) * 0.005))
         }
         .onEnded { _ in dragStartAngles = nil }
     )
@@ -62,30 +63,35 @@ struct SpatialStageView: View {
         .onChanged { value in
           if pinchStartZoom == nil { pinchStartZoom = zoom }
           guard let start = pinchStartZoom else { return }
-          zoom = max(0.65, min(1.20, start * Float(value.magnification)))
+          zoom = max(0.65, min(1.25, start * Float(value.magnification)))
         }
         .onEnded { _ in pinchStartZoom = nil }
     )
     .simultaneousGesture(
       SpatialTapGesture(count: 2)
         .targetedToAnyEntity()
-        .onEnded { _ in resetTransform() }
+        .onEnded { _ in resetTransform(for: controller.currentYOLOTask) }
     )
-    .onChange(of: controller.resetViewToken) { _, _ in resetTransform() }
+    .onChange(of: controller.resetViewToken) { _, _ in
+      resetTransform(for: controller.currentYOLOTask)
+    }
     .onChange(of: controller.currentYOLOTask) { _, newTask in
-      // Gently angle the 3D depth sculpture on first entry so its sculptural relief is immediately visible.
-      if newTask == .depth, abs(yaw) < 0.05, abs(pitch) < 0.05 {
-        yaw = -0.32
-        pitch = 0.14
-      } else if newTask != .depth, abs(yaw + 0.32) < 0.05, abs(pitch - 0.14) < 0.05 {
-        resetTransform()
-      }
+      resetTransform(for: newTask)
     }
   }
 
-  private func resetTransform() {
-    yaw = 0
-    pitch = 0
+  private static func restingAngles(for task: YOLOTask) -> (yaw: Float, pitch: Float) {
+    switch task {
+    case .depth: (0.26, 0)  // stronger left-near angle to show sculpted relief profile
+    case .obb: (0.08, -0.38)  // tilted back ~22° like an architectural drafting table
+    default: (0.14, 0)  // subtle left-near angle so Z-parallax reads immediately
+    }
+  }
+
+  private func resetTransform(for task: YOLOTask) {
+    let resting = Self.restingAngles(for: task)
+    yaw = resting.yaw
+    pitch = resting.pitch
     zoom = 1.0
   }
 }
@@ -95,26 +101,28 @@ struct SpatialStageView: View {
 private final class SpatialStageRenderer {
   let root = Entity()
   private let slabEntity = ModelEntity()
-  private let backingEntity = ModelEntity()
   private let hitEntity = Entity()
   private let maskEntity = ModelEntity()
   private let reliefEntity = ModelEntity()
   private let overlayRoot = Entity()
 
-  // Pooled 3D primitives & material cache (zero per-frame mesh creation at 30 FPS).
+  // Pooled 3D primitives & material caches (zero per-frame mesh creation at 30 FPS).
   private let unitBoxMesh = MeshResource.generateBox(size: 1)
+  private let unitCylinderMesh = MeshResource.generateCylinder(height: 1, radius: 1)
   private let unitSphereMesh = MeshResource.generateSphere(radius: 1)
   private var barPool = [ModelEntity]()
+  private var rodPool = [ModelEntity]()
   private var jointPool = [ModelEntity]()
   private var activeBars = 0
+  private var activeRods = 0
   private var activeJoints = 0
-  private var materialCache = [UInt64: UnlitMaterial]()
+  private var unlitCache = [UInt64: UnlitMaterial]()
+  private var glossyCache = [UInt64: SimpleMaterial]()
 
   // Reusable SwiftUI attachment slots (created at most once, updated reactively via @Observable).
   private static let maxPills = 12
   private var pillSlots = [(entity: Entity, state: DetectionPillState)]()
-  private let depthBadgeState = DepthBadgeState()
-  private let depthBadgeEntity = Entity()
+  private var depthPinSlots = [(entity: Entity, state: DepthPinState)]()
   private let classifyCardState = ClassificationCardState()
   private let classifyCardEntity = Entity()
 
@@ -137,9 +145,8 @@ private final class SpatialStageRenderer {
   private var lastOverlayKey = ""
   private var lastReliefKey = ""
 
-  private static let stageMaxWidth: Float = 0.94
-  private static let stageMaxHeight: Float = 0.62
-  private static let slabThickness: Float = 0.008
+  private static let stageMaxWidth: Float = 1.20
+  private static let stageMaxHeight: Float = 0.675
   private static let reliefCols = 96
   private static let reliefRows = 72
 
@@ -151,19 +158,14 @@ private final class SpatialStageRenderer {
 
   init() {
     root.addChild(hitEntity)
-    root.addChild(backingEntity)
     root.addChild(slabEntity)
     root.addChild(maskEntity)
     root.addChild(reliefEntity)
     root.addChild(overlayRoot)
 
-    depthBadgeEntity.components.set(
-      ViewAttachmentComponent(rootView: DepthRangePill(state: depthBadgeState)))
-    depthBadgeEntity.isEnabled = false
-    root.addChild(depthBadgeEntity)
-
     classifyCardEntity.components.set(
       ViewAttachmentComponent(rootView: ClassificationGlassCard(state: classifyCardState)))
+    classifyCardEntity.components.set(BillboardComponent())
     classifyCardEntity.isEnabled = false
     root.addChild(classifyCardEntity)
 
@@ -186,13 +188,12 @@ private final class SpatialStageRenderer {
   ) {
     guard let image else {
       slabEntity.isEnabled = false
-      backingEntity.isEnabled = false
       hitEntity.isEnabled = false
       maskEntity.isEnabled = false
       reliefEntity.isEnabled = false
-      depthBadgeEntity.isEnabled = false
       classifyCardEntity.isEnabled = false
       hideAllOverlays()
+      hideDepthPins(from: 0)
       lastFrameVersion = .max
       lastMaskResultVersion = .max
       lastOverlayKey = ""
@@ -210,7 +211,6 @@ private final class SpatialStageRenderer {
     // Volumetric 3D depth relief mode when a depth map is available.
     if task == .depth, let depthMap = result?.depthMap {
       slabEntity.isEnabled = false
-      backingEntity.isEnabled = false
       maskEntity.isEnabled = false
       classifyCardEntity.isEnabled = false
       hideAllOverlays()
@@ -223,10 +223,9 @@ private final class SpatialStageRenderer {
     }
 
     reliefEntity.isEnabled = false
-    depthBadgeEntity.isEnabled = false
+    hideDepthPins(from: 0)
     lastReliefKey = ""
     slabEntity.isEnabled = true
-    backingEntity.isEnabled = true
 
     // Update RGB canvas texture in place when a new frame arrives.
     if frameVersion != lastFrameVersion {
@@ -253,11 +252,11 @@ private final class SpatialStageRenderer {
         ) { [weak self] texture in
           var material = UnlitMaterial()
           material.color = .init(texture: .init(texture))
-          material.blending = .transparent(opacity: .init(floatLiteral: 0.55))
+          material.blending = .transparent(opacity: .init(floatLiteral: 0.62))
           self?.maskEntity.model?.materials = [material]
         }
       }
-      maskEntity.position = [0, 0, 0.014]
+      maskEntity.position = [0, 0, task == .segment ? 0.024 : 0.020]
       maskEntity.isEnabled = true
     } else {
       maskEntity.isEnabled = false
@@ -274,7 +273,7 @@ private final class SpatialStageRenderer {
     // Clamp stale selection indices so detections never stay dimmed with no matching pill.
     let activeSelection: Int?
     switch task {
-    case .detect, .segment, .pose:
+    case .detect, .segment:
       activeSelection = selectedIndex.flatMap { $0 < result.boxes.count ? $0 : nil }
     case .obb:
       activeSelection = selectedIndex.flatMap { $0 < result.obb.count ? $0 : nil }
@@ -287,13 +286,18 @@ private final class SpatialStageRenderer {
     lastOverlayKey = key
 
     activeBars = 0
+    activeRods = 0
     activeJoints = 0
     var activePills = 0
     classifyCardEntity.isEnabled = false
 
     switch task {
-    case .detect, .segment:
+    case .detect:
       renderBoxes(
+        result.boxes, colors: result.colors, stageSize: stageSize,
+        selectedIndex: activeSelection, activePills: &activePills, onSelect: onSelect)
+    case .segment:
+      renderSegmentPills(
         result.boxes, colors: result.colors, stageSize: stageSize,
         selectedIndex: activeSelection, activePills: &activePills, onSelect: onSelect)
     case .obb:
@@ -301,9 +305,6 @@ private final class SpatialStageRenderer {
         result.obb, imageSize: result.orig_shape, colors: result.colors, stageSize: stageSize,
         selectedIndex: activeSelection, activePills: &activePills, onSelect: onSelect)
     case .pose:
-      renderBoxes(
-        result.boxes, colors: result.colors, stageSize: stageSize,
-        selectedIndex: activeSelection, activePills: &activePills, onSelect: onSelect)
       renderPose(
         result.keypointsList, boxes: result.boxes, confThreshold: max(confidenceThreshold, 0.25),
         stageSize: stageSize)
@@ -312,7 +313,7 @@ private final class SpatialStageRenderer {
         let entries = Array(zip(probs.top5, probs.top5Confs))
         if !entries.isEmpty {
           classifyCardState.entries = entries
-          classifyCardEntity.position = [stageSize.x * 0.28, stageSize.y * 0.28, 0.042]
+          classifyCardEntity.position = [stageSize.x * 0.28, stageSize.y * 0.24, 0.05]
           classifyCardEntity.isEnabled = true
         }
       }
@@ -320,17 +321,23 @@ private final class SpatialStageRenderer {
       break
     }
 
-    hideUnusedOverlays(usedBars: activeBars, usedJoints: activeJoints, usedPills: activePills)
+    hideUnusedOverlays(
+      usedBars: activeBars, usedRods: activeRods, usedJoints: activeJoints, usedPills: activePills)
   }
 
   private func hideAllOverlays() {
-    hideUnusedOverlays(usedBars: 0, usedJoints: 0, usedPills: 0)
+    hideUnusedOverlays(usedBars: 0, usedRods: 0, usedJoints: 0, usedPills: 0)
   }
 
-  private func hideUnusedOverlays(usedBars: Int, usedJoints: Int, usedPills: Int) {
+  private func hideUnusedOverlays(usedBars: Int, usedRods: Int, usedJoints: Int, usedPills: Int) {
     for i in usedBars..<barPool.count { barPool[i].isEnabled = false }
+    for i in usedRods..<rodPool.count { rodPool[i].isEnabled = false }
     for i in usedJoints..<jointPool.count { jointPool[i].isEnabled = false }
     for i in usedPills..<pillSlots.count { pillSlots[i].entity.isEnabled = false }
+  }
+
+  private func hideDepthPins(from index: Int) {
+    for i in index..<depthPinSlots.count { depthPinSlots[i].entity.isEnabled = false }
   }
 
   private func fittedSize(for size: CGSize) -> SIMD2<Float> {
@@ -345,22 +352,11 @@ private final class SpatialStageRenderer {
   }
 
   private func rebuildStageGeometry(size: SIMD2<Float>) {
-    let plane = MeshResource.generatePlane(width: size.x, height: size.y, cornerRadius: 0.016)
+    let plane = MeshResource.generatePlane(width: size.x, height: size.y, cornerRadius: 0.024)
     slabEntity.model = ModelComponent(
       mesh: plane, materials: slabEntity.model?.materials ?? [UnlitMaterial()])
     maskEntity.model = ModelComponent(
       mesh: plane, materials: maskEntity.model?.materials ?? [UnlitMaterial()])
-
-    var backingMaterial = SimpleMaterial()
-    backingMaterial.color = .init(tint: UIColor(white: 0.08, alpha: 0.92))
-    backingMaterial.roughness = 0.25
-    backingMaterial.metallic = 0.1
-    backingEntity.model = ModelComponent(
-      mesh: .generateBox(
-        width: size.x + 0.016, height: size.y + 0.016, depth: Self.slabThickness,
-        cornerRadius: 0.004),
-      materials: [backingMaterial])
-    backingEntity.position = [0, 0, -Self.slabThickness / 2 - 0.001]
 
     // Stage-sized collider behind label pills so orbit/zoom/double-tap hit cleanly without stealing pill taps.
     hitEntity.components.set(
@@ -394,7 +390,7 @@ private final class SpatialStageRenderer {
     applyMaterial(created)
   }
 
-  // MARK: - 3D Volumetric Depth Relief
+  // MARK: - 3D Volumetric Depth Relief & Surface Distance Pins
 
   private func updateDepthRelief(
     image: CGImage,
@@ -409,9 +405,7 @@ private final class SpatialStageRenderer {
     let rows = Self.reliefRows
     let key = "\(frameVersion):\(resultVersion):\(reliefDepth):\(showColormap):\(stageSize.x)"
     guard key != lastReliefKey else {
-      // Keep relief and badge visible across orbit/zoom redraws.
       reliefEntity.isEnabled = true
-      depthBadgeEntity.isEnabled = true
       return
     }
     lastReliefKey = key
@@ -488,6 +482,7 @@ private final class SpatialStageRenderer {
 
     // Invalid pixels sit at the back plane (-0.5 * reliefDepth) instead of mid-plane.
     var heights = [Float](repeating: -0.5 * reliefDepth, count: cols * rows)
+    var sampledDepths = [Float](repeating: 0, count: cols * rows)
     for r in 0..<rows {
       let sy = min(dh - 1, Int(Float(r) / Float(rows - 1) * Float(dh - 1)))
       let rowOffset = sy * dw
@@ -495,6 +490,7 @@ private final class SpatialStageRenderer {
         let sx = min(dw - 1, Int(Float(c) / Float(cols - 1) * Float(dw - 1)))
         let d = depthMap.values[rowOffset + sx]
         if d.isFinite && d > 1e-4 {
+          sampledDepths[r * cols + c] = d
           let t = max(0, min(1, (1.0 / d - low) * invSpan))
           heights[r * cols + c] = (t - 0.5) * reliefDepth
         }
@@ -548,13 +544,68 @@ private final class SpatialStageRenderer {
     }
     reliefEntity.isEnabled = true
 
-    depthBadgeState.minMeters = depthMap.minDepth
-    depthBadgeState.maxMeters = depthMap.maxDepth
-    depthBadgeEntity.position = [0, -stageSize.y / 2 - 0.045, reliefDepth * 0.25]
-    depthBadgeEntity.isEnabled = true
+    placeDepthPins(
+      heights: heights, depths: sampledDepths, cols: cols, rows: rows, stageSize: stageSize)
   }
 
-  // MARK: - Pooled 3D Boxes, OBBs, Pose & Labels
+  /// Places four pooled metric distance pins touching the real relief surface across distinct scene zones.
+  private func placeDepthPins(
+    heights: [Float], depths: [Float], cols: Int, rows: Int, stageSize: SIMD2<Float>
+  ) {
+    // Four non-overlapping regions: near foreground left, mid-foreground right, mid-room left, far background right.
+    let regions: [(rRange: ClosedRange<Float>, cRange: ClosedRange<Float>, preferFar: Bool)] = [
+      (0.55...0.82, 0.14...0.42, false),
+      (0.54...0.78, 0.48...0.78, false),
+      (0.38...0.56, 0.24...0.52, false),
+      (0.18...0.44, 0.56...0.84, true),
+    ]
+    var used = 0
+    for region in regions {
+      let rMin = Int(region.rRange.lowerBound * Float(rows - 1))
+      let rMax = Int(region.rRange.upperBound * Float(rows - 1))
+      let cMin = Int(region.cRange.lowerBound * Float(cols - 1))
+      let cMax = Int(region.cRange.upperBound * Float(cols - 1))
+      var bestR = -1
+      var bestC = -1
+      var bestDepth: Float = region.preferFar ? 0 : .greatestFiniteMagnitude
+      for r in stride(from: rMin, through: rMax, by: 2) {
+        for c in stride(from: cMin, through: cMax, by: 2) {
+          let d = depths[r * cols + c]
+          guard d > 1e-4 else { continue }
+          if region.preferFar ? d > bestDepth : d < bestDepth {
+            bestDepth = d
+            bestR = r
+            bestC = c
+          }
+        }
+      }
+      guard bestR >= 0 else { continue }
+      let uNorm = Float(bestC) / Float(cols - 1)
+      let vNorm = Float(bestR) / Float(rows - 1)
+      let x = (uNorm - 0.5) * stageSize.x
+      let y = (0.5 - vNorm) * stageSize.y
+      let z = heights[bestR * cols + bestC]
+      while depthPinSlots.count <= used {
+        let state = DepthPinState()
+        let entity = Entity()
+        entity.components.set(ViewAttachmentComponent(rootView: DepthSurfacePin(state: state)))
+        entity.components.set(BillboardComponent())
+        entity.isEnabled = false
+        root.addChild(entity)
+        depthPinSlots.append((entity, state))
+      }
+      let slot = depthPinSlots[used]
+      slot.state.text =
+        bestDepth >= 10
+        ? String(format: "%.1f m", bestDepth) : String(format: "%.2f m", bestDepth)
+      slot.entity.position = [x, y + 0.038, z + 0.012]
+      slot.entity.isEnabled = true
+      used += 1
+    }
+    hideDepthPins(from: used)
+  }
+
+  // MARK: - Pooled 3D Boxes, Segment Pills, OBB Glass Walls & Glossy 3D Pose
 
   private func renderBoxes(
     _ boxes: [Box],
@@ -568,7 +619,8 @@ private final class SpatialStageRenderer {
       let color = classColor(box.index, colors: colors)
       let isSelected = selectedIndex == index
       let dimmed = selectedIndex != nil && !isSelected
-      let z = 0.024 + Float(min(index, 12)) * 0.0028 + (isSelected ? 0.022 : 0)
+      // Ground-plane heuristic: boxes lower in the frame step closer toward the viewer without flickering.
+      let z = 0.018 + Float(box.xywhn.maxY) * 0.036 + (isSelected ? 0.024 : 0)
 
       let minX = (Float(box.xywhn.minX) - 0.5) * stageSize.x
       let maxX = (Float(box.xywhn.maxX) - 0.5) * stageSize.x
@@ -582,16 +634,39 @@ private final class SpatialStageRenderer {
           SIMD3<Float>(maxX, botY, z),
           SIMD3<Float>(minX, botY, z),
         ],
-        color: color.color, thickness: isSelected ? 0.0055 : 0.0036, dimmed: dimmed)
+        color: color.color, thickness: isSelected ? 0.006 : 0.004, dimmed: dimmed)
 
       if activePills < Self.maxPills {
         let label = DetectionLabelStyle.text(className: box.cls, confidence: CGFloat(box.conf))
-        let clampedX = max(-stageSize.x * 0.42, min(stageSize.x * 0.42, (minX + maxX) * 0.5))
+        let clampedX = max(-stageSize.x * 0.44, min(stageSize.x * 0.44, (minX + maxX) * 0.5))
         placePill(
           slot: &activePills, text: label, color: color,
-          position: [clampedX, topY + 0.02, z + 0.012],
+          position: [clampedX, topY + 0.024, z + 0.012],
           isSelected: isSelected, dimmed: dimmed, onTap: { onSelect(index) })
       }
+    }
+  }
+
+  private func renderSegmentPills(
+    _ boxes: [Box],
+    colors: [ClassColor],
+    stageSize: SIMD2<Float>,
+    selectedIndex: Int?,
+    activePills: inout Int,
+    onSelect: @escaping (Int) -> Void
+  ) {
+    for (index, box) in boxes.enumerated() where activePills < Self.maxPills {
+      let color = classColor(box.index, colors: colors)
+      let isSelected = selectedIndex == index
+      let dimmed = selectedIndex != nil && !isSelected
+      let cx = (Float(box.xywhn.midX) - 0.5) * stageSize.x
+      let topY = (0.5 - Float(box.xywhn.minY)) * stageSize.y
+      let clampedX = max(-stageSize.x * 0.44, min(stageSize.x * 0.44, cx))
+      let label = DetectionLabelStyle.text(className: box.cls, confidence: CGFloat(box.conf))
+      placePill(
+        slot: &activePills, text: label, color: color,
+        position: [clampedX, topY + 0.022, 0.042 + (isSelected ? 0.018 : 0)],
+        isSelected: isSelected, dimmed: dimmed, onTap: { onSelect(index) })
     }
   }
 
@@ -609,24 +684,34 @@ private final class SpatialStageRenderer {
       let color = classColor(item.index, colors: colors)
       let isSelected = selectedIndex == index
       let dimmed = selectedIndex != nil && !isSelected
-      let z = 0.024 + Float(min(index, 12)) * 0.0022 + (isSelected ? 0.022 : 0)
       let poly = item.box.toPolygon(in: imageSize)
       guard poly.count == 4 else { continue }
-      let corners = poly.map { pt in
-        SIMD3<Float>((Float(pt.x) - 0.5) * stageSize.x, (0.5 - Float(pt.y)) * stageSize.y, z)
+      let baseCorners = poly.map { pt in
+        SIMD3<Float>(
+          (Float(pt.x) - 0.5) * stageSize.x, (0.5 - Float(pt.y)) * stageSize.y, 0.002)
+      }
+      // Larger oriented objects rise into taller translucent glass walls like an architect's model.
+      let span = simd_length(baseCorners[1] - baseCorners[0]) + simd_length(baseCorners[2] - baseCorners[1])
+      let wallHeight: Float = min(0.052, 0.020 + span * 0.06) + (isSelected ? 0.016 : 0)
+      let topCorners = baseCorners.map { SIMD3<Float>($0.x, $0.y, $0.z + wallHeight) }
+
+      for i in 0..<4 {
+        let a = baseCorners[i]
+        let b = baseCorners[(i + 1) % 4]
+        placeWall(from: a, to: b, height: wallHeight, color: color.color, dimmed: dimmed)
       }
       addWireframe(
-        corners: corners, color: color.color, thickness: isSelected ? 0.005 : 0.003,
+        corners: topCorners, color: color.color, thickness: isSelected ? 0.0055 : 0.0036,
         dimmed: dimmed)
 
       if activePills < maxOBBPills {
-        let topPoint = corners.max(by: { $0.y < $1.y }) ?? corners[0]
-        let clampedX = max(-stageSize.x * 0.42, min(stageSize.x * 0.42, topPoint.x))
+        let topPoint = topCorners.max(by: { $0.y < $1.y }) ?? topCorners[0]
+        let clampedX = max(-stageSize.x * 0.44, min(stageSize.x * 0.44, topPoint.x))
         let label = DetectionLabelStyle.text(
           className: item.cls, confidence: CGFloat(item.confidence))
         placePill(
           slot: &activePills, text: label, color: color,
-          position: [clampedX, topPoint.y + 0.018, z + 0.012],
+          position: [clampedX, topPoint.y + 0.022, topPoint.z + 0.014],
           isSelected: isSelected, dimmed: dimmed, onTap: { onSelect(index) })
       }
     }
@@ -635,9 +720,9 @@ private final class SpatialStageRenderer {
   private func renderPose(
     _ keypointsList: [Keypoints], boxes: [Box], confThreshold: Float, stageSize: SIMD2<Float>
   ) {
-    let z: Float = 0.036
     for (personIdx, person) in keypointsList.enumerated() {
       let box = personIdx < boxes.count ? boxes[personIdx].xywhn : nil
+      let z: Float = 0.032 + Float(box?.maxY ?? 0.5) * 0.024
       let count = person.xyn.count
       var points = [SIMD3<Float>?](repeating: nil, count: count)
       for i in 0..<count {
@@ -647,16 +732,14 @@ private final class SpatialStageRenderer {
         if let box, !box.contains(CGPoint(x: CGFloat(pt.x), y: CGFloat(pt.y))) { continue }
         let pos = SIMD3<Float>((pt.x - 0.5) * stageSize.x, (0.5 - pt.y) * stageSize.y, z)
         points[i] = pos
-        placeJoint(at: pos, radius: 0.0055, color: Keypoints.keypointColor(at: i, count: count))
+        placeJoint(at: pos, radius: 0.0085, color: Keypoints.keypointColor(at: i, count: count))
       }
       guard count == 17 else { continue }
       for (limbIndex, bone) in Keypoints.skeleton.enumerated() {
         let a = bone[0] - 1
         let b = bone[1] - 1
         guard a < count, b < count, let start = points[a], let end = points[b] else { continue }
-        placeBar(
-          from: start, to: end, radius: 0.0028, color: Keypoints.limbColor(at: limbIndex),
-          dimmed: false)
+        placeRod(from: start, to: end, radius: 0.0045, color: Keypoints.limbColor(at: limbIndex))
       }
     }
   }
@@ -671,22 +754,46 @@ private final class SpatialStageRenderer {
     }
   }
 
-  private func cachedMaterial(for color: UIColor, dimmed: Bool) -> UnlitMaterial {
+  private func colorKey(_ color: UIColor, tag: UInt64) -> UInt64 {
     var r: CGFloat = 0
     var g: CGFloat = 0
     var b: CGFloat = 0
     var a: CGFloat = 0
     color.getRed(&r, green: &g, blue: &b, alpha: &a)
-    let key =
-      (UInt64(UInt8(clamping: Int(r * 255))) << 24)
+    return (UInt64(UInt8(clamping: Int(r * 255))) << 24)
       | (UInt64(UInt8(clamping: Int(g * 255))) << 16)
       | (UInt64(UInt8(clamping: Int(b * 255))) << 8)
-      | (dimmed ? 1 : 0)
-    if let cached = materialCache[key] { return cached }
+      | tag
+  }
+
+  private func cachedUnlit(for color: UIColor, opacity: Float) -> UnlitMaterial {
+    let key = colorKey(color, tag: UInt64(UInt8(clamping: Int(opacity * 255))))
+    if let cached = unlitCache[key] { return cached }
     var material = UnlitMaterial(color: color)
-    material.blending = .transparent(opacity: .init(floatLiteral: dimmed ? 0.22 : 0.95))
-    materialCache[key] = material
+    material.blending = .transparent(opacity: .init(floatLiteral: opacity))
+    unlitCache[key] = material
     return material
+  }
+
+  private func cachedGlossy(for color: UIColor) -> SimpleMaterial {
+    let key = colorKey(color, tag: 1)
+    if let cached = glossyCache[key] { return cached }
+    var material = SimpleMaterial(color: color, roughness: 0.18, isMetallic: false)
+    material.metallic = 0.15
+    glossyCache[key] = material
+    return material
+  }
+
+  private func borrowBar() -> ModelEntity {
+    if activeBars < barPool.count {
+      defer { activeBars += 1 }
+      return barPool[activeBars]
+    }
+    let bar = ModelEntity(mesh: unitBoxMesh, materials: [])
+    overlayRoot.addChild(bar)
+    barPool.append(bar)
+    activeBars += 1
+    return bar
   }
 
   private func placeBar(
@@ -695,20 +802,47 @@ private final class SpatialStageRenderer {
     let delta = b - a
     let length = simd_length(delta)
     guard length > 0.0005 else { return }
-    let bar: ModelEntity
-    if activeBars < barPool.count {
-      bar = barPool[activeBars]
-    } else {
-      bar = ModelEntity(mesh: unitBoxMesh, materials: [])
-      overlayRoot.addChild(bar)
-      barPool.append(bar)
-    }
-    activeBars += 1
-    bar.model?.materials = [cachedMaterial(for: color, dimmed: dimmed)]
+    let bar = borrowBar()
+    bar.model?.materials = [cachedUnlit(for: color, opacity: dimmed ? 0.22 : 0.96)]
     bar.position = (a + b) * 0.5
     bar.scale = SIMD3<Float>(radius * 2, length, radius * 2)
     bar.orientation = simd_quatf(from: SIMD3<Float>(0, 1, 0), to: delta / length)
     bar.isEnabled = true
+  }
+
+  /// Extrudes a translucent glass wall perpendicular to the canvas along segment `a`→`b`.
+  private func placeWall(
+    from a: SIMD3<Float>, to b: SIMD3<Float>, height: Float, color: UIColor, dimmed: Bool
+  ) {
+    let delta = b - a
+    let length = simd_length(delta)
+    guard length > 0.001 else { return }
+    let wall = borrowBar()
+    wall.model?.materials = [cachedUnlit(for: color, opacity: dimmed ? 0.08 : 0.26)]
+    wall.position = SIMD3<Float>((a.x + b.x) * 0.5, (a.y + b.y) * 0.5, a.z + height * 0.5)
+    wall.scale = SIMD3<Float>(length, 0.0014, height)
+    wall.orientation = simd_quatf(angle: atan2(delta.y, delta.x), axis: [0, 0, 1])
+    wall.isEnabled = true
+  }
+
+  private func placeRod(from a: SIMD3<Float>, to b: SIMD3<Float>, radius: Float, color: UIColor) {
+    let delta = b - a
+    let length = simd_length(delta)
+    guard length > 0.0005 else { return }
+    let rod: ModelEntity
+    if activeRods < rodPool.count {
+      rod = rodPool[activeRods]
+    } else {
+      rod = ModelEntity(mesh: unitCylinderMesh, materials: [])
+      overlayRoot.addChild(rod)
+      rodPool.append(rod)
+    }
+    activeRods += 1
+    rod.model?.materials = [cachedGlossy(for: color)]
+    rod.position = (a + b) * 0.5
+    rod.scale = SIMD3<Float>(radius, length, radius)
+    rod.orientation = simd_quatf(from: SIMD3<Float>(0, 1, 0), to: delta / length)
+    rod.isEnabled = true
   }
 
   private func placeJoint(at position: SIMD3<Float>, radius: Float, color: UIColor) {
@@ -721,7 +855,7 @@ private final class SpatialStageRenderer {
       jointPool.append(joint)
     }
     activeJoints += 1
-    joint.model?.materials = [cachedMaterial(for: color, dimmed: false)]
+    joint.model?.materials = [cachedGlossy(for: color)]
     joint.position = position
     joint.scale = SIMD3<Float>(repeating: radius)
     joint.isEnabled = true
@@ -742,6 +876,7 @@ private final class SpatialStageRenderer {
       let state = DetectionPillState()
       let entity = Entity()
       entity.components.set(ViewAttachmentComponent(rootView: DetectionGlassPill(state: state)))
+      entity.components.set(BillboardComponent())
       entity.isEnabled = false
       root.addChild(entity)
       pillSlots.append((entity, state))
@@ -774,27 +909,22 @@ private struct DetectionGlassPill: View {
 
   var body: some View {
     Button(action: { state.onTap() }) {
-      HStack(spacing: 6) {
-        Circle()
-          .fill(Color(uiColor: state.color.color))
-          .frame(width: 8, height: 8)
-        Text(state.text)
-          .font(.system(size: 15, weight: .semibold))
-          .lineLimit(1)
-      }
-      .padding(.horizontal, 12)
-      .padding(.vertical, 6)
+      Text(state.text)
+        .font(.system(size: 16, weight: .semibold))
+        .lineLimit(1)
+        .padding(.horizontal, 13)
+        .padding(.vertical, 6)
     }
     .buttonStyle(.plain)
     .background(
       state.isSelected
-        ? Color(uiColor: state.color.color).opacity(0.85) : Color.black.opacity(0.55),
+        ? Color(uiColor: state.color.color).opacity(0.92) : Color.black.opacity(0.62),
       in: Capsule()
     )
     .foregroundStyle(state.isSelected ? Color(uiColor: state.color.textColor) : .white)
     .overlay(
       Capsule().strokeBorder(
-        Color(uiColor: state.color.color).opacity(0.9), lineWidth: state.isSelected ? 2 : 1)
+        Color(uiColor: state.color.color).opacity(0.92), lineWidth: state.isSelected ? 2 : 1.4)
     )
     .opacity(state.dimmed ? 0.35 : 1.0)
     .hoverEffect()
@@ -803,23 +933,29 @@ private struct DetectionGlassPill: View {
 
 @Observable
 @MainActor
-private final class DepthBadgeState {
-  var minMeters: Float = 0
-  var maxMeters: Float = 0
+private final class DepthPinState {
+  var text = ""
 }
 
-private struct DepthRangePill: View {
-  let state: DepthBadgeState
+private struct DepthSurfacePin: View {
+  let state: DepthPinState
 
   var body: some View {
-    Label(
-      String(format: "Metric Depth  %.1fm – %.1fm", state.minMeters, state.maxMeters),
-      systemImage: "cube.transparent"
-    )
-    .font(.system(size: 13, weight: .semibold))
-    .padding(.horizontal, 14)
-    .padding(.vertical, 7)
-    .glassBackgroundEffect()
+    VStack(spacing: 0) {
+      Text(state.text)
+        .font(.system(size: 15, weight: .semibold).monospacedDigit())
+        .foregroundStyle(.white)
+        .padding(.horizontal, 11)
+        .padding(.vertical, 5)
+        .background(Color.black.opacity(0.62), in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.white.opacity(0.45), lineWidth: 1))
+      Rectangle()
+        .fill(Color.white.opacity(0.85))
+        .frame(width: 1.5, height: 18)
+      Circle()
+        .fill(.white)
+        .frame(width: 6, height: 6)
+    }
   }
 }
 
@@ -834,22 +970,21 @@ private struct ClassificationGlassCard: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 6) {
-      Text("TOP PREDICTIONS")
-        .font(.system(size: 10, weight: .bold))
+      Text("Top predictions")
+        .font(.system(size: 12, weight: .semibold))
         .foregroundStyle(.secondary)
-        .tracking(1)
       ForEach(Array(state.entries.enumerated()), id: \.offset) { idx, item in
         HStack(spacing: 8) {
           Text(item.0)
-            .font(.system(size: 13, weight: idx == 0 ? .bold : .medium))
+            .font(.system(size: 14, weight: idx == 0 ? .bold : .medium))
             .lineLimit(1)
           Spacer(minLength: 8)
           Text(String(format: "%.1f%%", item.1 * 100))
-            .font(.system(size: 12, weight: idx == 0 ? .bold : .semibold).monospacedDigit())
+            .font(.system(size: 13, weight: idx == 0 ? .bold : .semibold).monospacedDigit())
             .foregroundStyle(idx == 0 ? .white : .secondary)
         }
         ProgressView(value: Double(item.1))
-          .tint(idx == 0 ? .cyan : .secondary)
+          .tint(idx == 0 ? .white : .secondary)
       }
     }
     .padding(14)

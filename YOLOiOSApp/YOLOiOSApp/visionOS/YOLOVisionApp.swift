@@ -2,7 +2,7 @@
 
 //  YOLOVisionApp is the native visionOS 27+ entry point for Ultralytics YOLO. It shares the exact same
 //  UltralyticsYOLO SDK, RemoteModels registry, and ModelCacheManager / ModelDownloadManager as the iOS and Mac app,
-//  presenting all seven tasks in a volumetric RealityKit stage with floating glass ornaments.
+//  presenting all seven tasks in a volumetric RealityKit stage with a labeled glass task rail and minimal ornaments.
 
 import AVFoundation
 import CoreImage
@@ -27,7 +27,7 @@ struct YOLOVisionApp: App {
         .onOpenURL { url in controller.handleOpenURL(url) }
     }
     .windowStyle(.volumetric)
-    .defaultSize(width: 1.15, height: 0.74, depth: 0.45, in: .meters)
+    .defaultSize(width: 1.40, height: 0.80, depth: 0.60, in: .meters)
   }
 }
 
@@ -35,15 +35,21 @@ private struct VisionContentView: View {
   @Bindable var controller: VisionModelController
   @Environment(\.scenePhase) private var scenePhase
   @State private var showModelPicker = false
-  @State private var showThresholds = false
+  @State private var showSettings = false
+  @State private var showPhotoPicker = false
   @State private var showPasteURL = false
   @State private var pastedURL = ""
   @State private var selectedPhotoItem: PhotosPickerItem?
 
   var body: some View {
     SpatialStageView(controller: controller)
+      .preferredSurroundingsEffect(.colorMultiply(controller.surroundingsTint))
       .onDrop(of: [.image, .movie], isTargeted: nil) { providers in
         controller.handleDrop(providers)
+      }
+      .ornament(attachmentAnchor: .scene(.leadingFront), contentAlignment: .trailing) {
+        taskRailOrnament
+          .padding(.trailing, 20)
       }
       .ornament(attachmentAnchor: .scene(.topFront)) {
         topOrnament
@@ -51,6 +57,11 @@ private struct VisionContentView: View {
       .ornament(attachmentAnchor: .scene(.bottomFront)) {
         bottomOrnament
       }
+      .photosPicker(
+        isPresented: $showPhotoPicker,
+        selection: $selectedPhotoItem,
+        matching: .any(of: [.images, .videos])
+      )
       .onChange(of: selectedPhotoItem) { _, item in
         guard let item else { return }
         selectedPhotoItem = nil
@@ -106,30 +117,71 @@ private struct VisionContentView: View {
       .task { controller.startIfNeeded() }
   }
 
+  private var taskRailOrnament: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      if let logo = UIImage(named: "ultralytics_yolo_logotype") {
+        Image(uiImage: logo)
+          .renderingMode(.template)
+          .resizable()
+          .scaledToFit()
+          .frame(width: 128)
+          .foregroundStyle(.white)
+          .padding(.horizontal, 14)
+          .padding(.top, 10)
+          .padding(.bottom, 4)
+          .accessibilityLabel("Ultralytics YOLO")
+        Divider()
+          .frame(width: 128)
+          .padding(.horizontal, 14)
+          .padding(.bottom, 4)
+      }
+      ForEach(appTasks, id: \.name) { task in
+        let selected = controller.currentTask == task.name
+        Button {
+          controller.selectTask(task.name)
+        } label: {
+          HStack(spacing: 12) {
+            Image(systemName: task.symbol)
+              .font(.system(size: 16, weight: .medium))
+              .frame(width: 22)
+            Text(task.name)
+              .font(.system(size: 15, weight: selected ? .semibold : .regular))
+              .lineLimit(1)
+          }
+          .foregroundStyle(selected ? .white : .secondary)
+          .frame(width: 128, alignment: .leading)
+          .padding(.horizontal, 14)
+          .padding(.vertical, 10)
+          .background(
+            selected ? Color.white.opacity(0.24) : .clear,
+            in: RoundedRectangle(cornerRadius: 14)
+          )
+        }
+        .buttonStyle(.plain)
+        .hoverEffect()
+        .disabled(controller.isLoadingModel)
+      }
+    }
+    .padding(10)
+    .glassBackgroundEffect(in: .rect(cornerRadius: 24))
+  }
+
   private var topOrnament: some View {
-    HStack(spacing: 14) {
+    HStack(spacing: 18) {
       Button {
         showModelPicker.toggle()
       } label: {
-        VStack(spacing: 2) {
-          Text(controller.eyebrowText)
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(.secondary)
-            .tracking(0.8)
+        HStack(spacing: 6) {
+          Text(controller.currentModelName.isEmpty ? "Models" : controller.currentModelName)
+            .font(.system(size: 18, weight: .medium))
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)
-          HStack(spacing: 5) {
-            Text(controller.currentModelName.isEmpty ? "Models" : controller.currentModelName)
-              .font(.system(size: 16, weight: .semibold))
-              .lineLimit(1)
-              .fixedSize(horizontal: true, vertical: false)
-            Image(systemName: "chevron.down")
-              .font(.system(size: 11, weight: .semibold))
-              .foregroundStyle(.secondary)
-          }
+          Image(systemName: "chevron.down")
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(.secondary)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 4)
       }
       .buttonStyle(.borderless)
       .disabled(controller.isLoadingModel)
@@ -159,131 +211,117 @@ private struct VisionContentView: View {
           }
         }
       } else if !controller.fpsText.isEmpty {
-        Divider().frame(height: 26)
-        VStack(alignment: .leading, spacing: 1) {
-          Text(controller.fpsText)
-            .font(.system(size: 13, weight: .semibold).monospacedDigit())
-          if !controller.breakdownText.isEmpty {
-            Text(controller.breakdownText)
-              .font(.system(size: 11).monospacedDigit())
-              .foregroundStyle(.secondary)
-          }
-        }
+        Text(controller.fpsText)
+          .font(.system(size: 16, weight: .regular).monospacedDigit())
+          .foregroundStyle(.secondary)
       }
     }
-    .padding(.horizontal, 16)
+    .padding(.horizontal, 20)
     .padding(.vertical, 10)
     .glassBackgroundEffect()
   }
 
   private var bottomOrnament: some View {
-    HStack(spacing: 10) {
-      ForEach(appTasks, id: \.name) { task in
-        Button(task.shortName) {
-          controller.selectTask(task.name)
-        }
-        .buttonStyle(.bordered)
-        .tint(controller.currentTask == task.name ? .blue : nil)
-        .controlSize(.small)
-        .disabled(controller.isLoadingModel)
-      }
-
-      Divider().frame(height: 24)
-
-      Menu {
-        Button("Demo: Street & Bus") { controller.loadDemo(.bus) }
-        Button("Demo: Aerial Marina (OBB)") { controller.loadDemo(.boats) }
-      } label: {
-        Label("Demo", systemImage: "sparkles.rectangle.stack")
-      }
-      .buttonStyle(.borderless)
-
-      PhotosPicker(selection: $selectedPhotoItem, matching: .any(of: [.images, .videos])) {
-        Label("Library", systemImage: "photo.on.rectangle")
-      }
-      .buttonStyle(.borderless)
-
-      Button {
-        controller.toggleCamera()
-      } label: {
-        Label(
-          controller.source == .camera ? "Stop" : "Camera",
-          systemImage: controller.source == .camera ? "video.slash.fill" : "video.fill"
-        )
-      }
-      .buttonStyle(.borderless)
-      .tint(controller.source == .camera ? .yellow : nil)
-
-      #if canImport(ScreenCaptureKit)
-        Button {
-          controller.toggleWindowCapture()
-        } label: {
-          Label(
-            controller.source == .window ? "Stop" : "Window",
-            systemImage: controller.source == .window
-              ? "rectangle.inset.filled" : "macwindow.on.rectangle"
-          )
-        }
-        .buttonStyle(.borderless)
-        .tint(controller.source == .window ? .yellow : nil)
-      #endif
-
+    HStack(spacing: 14) {
       if controller.isLiveSource {
         Button {
           controller.togglePause()
         } label: {
           Image(systemName: controller.isPaused ? "play.fill" : "pause.fill")
+            .font(.system(size: 16, weight: .semibold))
+            .frame(width: 28, height: 28)
         }
         .buttonStyle(.borderless)
       }
 
-      if controller.currentYOLOTask == .depth {
-        Divider().frame(height: 24)
+      Menu {
         Button {
-          controller.showDepthColormap.toggle()
+          showPhotoPicker = true
+        } label: {
+          Label("Photo or Video Library...", systemImage: "photo.on.rectangle")
+        }
+
+        Button {
+          controller.toggleCamera()
         } label: {
           Label(
-            controller.showDepthColormap ? "Photo" : "Depth",
-            systemImage: controller.showDepthColormap ? "photo" : "cube.transparent"
+            controller.source == .camera ? "Stop Camera" : "Camera",
+            systemImage: controller.source == .camera ? "video.slash.fill" : "video"
           )
         }
-        .buttonStyle(.borderless)
-      }
 
-      Divider().frame(height: 24)
+        #if canImport(ScreenCaptureKit)
+          Button {
+            controller.toggleWindowCapture()
+          } label: {
+            Label(
+              controller.source == .window ? "Stop Window Capture" : "Window Capture",
+              systemImage: controller.source == .window
+                ? "rectangle.inset.filled" : "macwindow.on.rectangle"
+            )
+          }
+        #endif
 
-      Button {
-        showThresholds.toggle()
+        Section("Demo Scenes") {
+          ForEach(VisionModelController.DemoScene.allCases, id: \.self) { demo in
+            Button {
+              controller.loadDemo(demo)
+            } label: {
+              if controller.source == .demo(demo) {
+                Label(demo.title, systemImage: "checkmark")
+              } else {
+                Text(demo.title)
+              }
+            }
+          }
+        }
       } label: {
-        Image(systemName: "slider.horizontal.3")
+        HStack(spacing: 6) {
+          Image(systemName: controller.sourceSymbol)
+            .font(.system(size: 15, weight: .medium))
+          Text(controller.sourceLabel)
+            .font(.system(size: 15, weight: .medium))
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+          Image(systemName: "chevron.down")
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 4)
       }
       .buttonStyle(.borderless)
-      .popover(isPresented: $showThresholds) {
-        VStack(alignment: .leading, spacing: 14) {
-          Text("Inference & 3D Controls").font(.headline)
-          sliderRow(
-            "Confidence", value: $controller.confidence, range: 0.05...0.95, format: "%.2f"
-          ) { controller.thresholdsDidChange() }
-          sliderRow(
-            "IoU", value: $controller.iou, range: 0.05...0.95, format: "%.2f"
-          ) { controller.thresholdsDidChange() }
-          sliderRow(
-            "Max Items",
-            value: Binding(
-              get: { Double(controller.maxItems) },
-              set: { controller.maxItems = Int($0.rounded()) }
-            ), range: 1...100, format: "%.0f"
-          ) { controller.thresholdsDidChange() }
-          if controller.currentYOLOTask == .depth {
-            sliderRow(
-              "3D Relief", value: $controller.reliefDepth, range: 0.04...0.24, format: "%.2fm"
-            ) {}
-          }
-          Button("Reset 3D Angle") { controller.resetViewToken += 1 }
-            .buttonStyle(.bordered)
-        }
-        .padding(18)
-        .frame(width: 280)
+
+      if controller.currentYOLOTask == .depth {
+        Divider().frame(height: 22)
+        inlineSlider(
+          "3D relief",
+          value: $controller.reliefDepth,
+          range: 0.04...0.24,
+          format: "%.2f m"
+        ) {}
+      } else if controller.supportsThresholds {
+        Divider().frame(height: 22)
+        inlineSlider(
+          "Confidence",
+          value: $controller.confidence,
+          range: 0.05...0.95,
+          format: "%.2f"
+        ) { controller.thresholdsDidChange() }
+      }
+
+      Divider().frame(height: 22)
+
+      Button {
+        showSettings.toggle()
+      } label: {
+        Image(systemName: "slider.horizontal.3")
+          .font(.system(size: 16, weight: .medium))
+          .frame(width: 28, height: 28)
+      }
+      .buttonStyle(.borderless)
+      .popover(isPresented: $showSettings) {
+        settingsPopover
       }
 
       if let shareImage = controller.shareableImage {
@@ -292,13 +330,91 @@ private struct VisionContentView: View {
           preview: SharePreview("Ultralytics YOLO", image: Image(uiImage: shareImage))
         ) {
           Image(systemName: "square.and.arrow.up")
+            .font(.system(size: 16, weight: .medium))
+            .frame(width: 28, height: 28)
         }
         .buttonStyle(.borderless)
       }
     }
-    .padding(.horizontal, 16)
+    .padding(.horizontal, 18)
     .padding(.vertical, 10)
     .glassBackgroundEffect()
+  }
+
+  private var settingsPopover: some View {
+    VStack(alignment: .leading, spacing: 14) {
+      Text("Controls").font(.headline)
+      if controller.supportsThresholds {
+        sliderRow(
+          "Confidence", value: $controller.confidence, range: 0.05...0.95, format: "%.2f"
+        ) { controller.thresholdsDidChange() }
+        sliderRow(
+          "IoU", value: $controller.iou, range: 0.05...0.95, format: "%.2f"
+        ) { controller.thresholdsDidChange() }
+        sliderRow(
+          "Max Items",
+          value: Binding(
+            get: { Double(controller.maxItems) },
+            set: { controller.maxItems = Int($0.rounded()) }
+          ), range: 1...100, format: "%.0f"
+        ) { controller.thresholdsDidChange() }
+      }
+      if controller.currentYOLOTask == .depth {
+        sliderRow(
+          "3D Relief", value: $controller.reliefDepth, range: 0.04...0.24, format: "%.2f m"
+        ) {}
+        Toggle("Depth Colormap", isOn: $controller.showDepthColormap)
+          .font(.subheadline)
+        if let depth = controller.latestResult?.depthMap {
+          HStack {
+            Text("Depth Range").font(.subheadline).foregroundStyle(.secondary)
+            Spacer()
+            Text(String(format: "%.1f – %.1f m", depth.minDepth, depth.maxDepth))
+              .font(.subheadline.monospacedDigit())
+          }
+        }
+      }
+      Button("Reset 3D Angle") { controller.resetViewToken += 1 }
+        .buttonStyle(.bordered)
+      Divider()
+      VStack(alignment: .leading, spacing: 3) {
+        Text(controller.runtimeLabel)
+          .font(.caption.weight(.medium))
+          .foregroundStyle(.secondary)
+        if !controller.breakdownText.isEmpty {
+          Text(controller.breakdownText)
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(.secondary)
+        }
+      }
+    }
+    .padding(18)
+    .frame(width: 280)
+  }
+
+  private func inlineSlider(
+    _ title: String,
+    value: Binding<Double>,
+    range: ClosedRange<Double>,
+    format: String,
+    onChange: @escaping () -> Void
+  ) -> some View {
+    HStack(spacing: 10) {
+      Text(title)
+        .font(.system(size: 15, weight: .regular))
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: true, vertical: false)
+      Slider(value: value, in: range)
+        .frame(width: 150)
+        .tint(.white)
+        .onChange(of: value.wrappedValue) { _, _ in onChange() }
+      Text(String(format: format, value.wrappedValue))
+        .font(.system(size: 15, weight: .regular).monospacedDigit())
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
+        .fixedSize(horizontal: true, vertical: false)
+        .frame(minWidth: 52, alignment: .trailing)
+    }
   }
 
   private func sliderRow(
@@ -377,7 +493,7 @@ private struct VisionModelPickerView: View {
         }
       }
 
-      Section("Official (YOLO26)") {
+      Section {
         ForEach(officialGroups, id: \.task) { group in
           HStack {
             Text(group.task)
@@ -397,6 +513,8 @@ private struct VisionModelPickerView: View {
             }
           }
         }
+      } header: {
+        Text("Official (YOLO26 · \(remoteModelExtension == "aimodel" ? "Core AI" : "Core ML"))")
       }
     }
     .frame(width: 390, height: 480)
@@ -415,9 +533,22 @@ private struct VisionModelPickerView: View {
 @Observable
 @MainActor
 final class VisionModelController {
-  enum DemoScene: String {
-    case bus = "DemoBus"
-    case boats = "DemoBoats"
+  enum DemoScene: String, CaseIterable {
+    case loadingBay = "DemoDetect"
+    case bottlingLine = "DemoSegment"
+    case operatingRoom = "DemoDepth"
+    case assemblyCell = "DemoPose"
+    case containerPort = "DemoOBB"
+
+    var title: String {
+      switch self {
+      case .loadingBay: "Loading Bay"
+      case .bottlingLine: "Bottling Line"
+      case .operatingRoom: "Operating Room"
+      case .assemblyCell: "Assembly Cell"
+      case .containerPort: "Container Port"
+      }
+    }
   }
 
   enum MediaSource: Equatable {
@@ -458,13 +589,13 @@ final class VisionModelController {
   var latestResult: YOLOResult?
   var resultVersion: UInt64 = 0
   var selectedDetectionIndex: Int?
-  var source: MediaSource = .demo(.bus)
+  var source: MediaSource = .demo(.loadingBay)
   var isPaused = false
   var confidence: Double = 0.25
   var iou: Double = 0.50
   var maxItems: Int = 30
-  var reliefDepth: Double = 0.12
-  var showDepthColormap = false
+  var reliefDepth: Double = 0.18
+  var showDepthColormap = true
   var resetViewToken = 0
   var pendingImport: MobileModelImport?
   var alertMessage: String?
@@ -501,8 +632,45 @@ final class VisionModelController {
     appTasks.first { $0.name == currentTask }?.yoloTask ?? .detect
   }
 
+  var supportsThresholds: Bool {
+    switch currentYOLOTask {
+    case .detect, .segment, .pose, .obb: true
+    case .semantic, .depth, .classify: false
+    }
+  }
+
   var isLiveSource: Bool {
     source == .video || source == .camera || source == .window
+  }
+
+  var sourceLabel: String {
+    switch source {
+    case .demo: "Demo"
+    case .photo, .video: "Library"
+    case .camera: "Camera"
+    case .window: "Window"
+    }
+  }
+
+  var sourceSymbol: String {
+    switch source {
+    case .demo, .photo, .video: "photo.on.rectangle.angled"
+    case .camera: "video.fill"
+    case .window: "macwindow.on.rectangle"
+    }
+  }
+
+  /// Dimmed scene-matched passthrough tint for `.preferredSurroundingsEffect(.colorMultiply(_:))`.
+  var surroundingsTint: Color {
+    switch currentYOLOTask {
+    case .detect: Color(red: 0.28, green: 0.33, blue: 0.38)
+    case .segment: Color(red: 0.27, green: 0.33, blue: 0.35)
+    case .semantic: Color(red: 0.24, green: 0.29, blue: 0.34)
+    case .depth: Color(red: 0.19, green: 0.19, blue: 0.31)
+    case .classify: Color(red: 0.28, green: 0.26, blue: 0.33)
+    case .pose: Color(red: 0.31, green: 0.34, blue: 0.37)
+    case .obb: Color(red: 0.16, green: 0.27, blue: 0.29)
+    }
   }
 
   /// Snapshot image for ShareLink (static/paused annotated image, or current display frame for live streams).
@@ -511,12 +679,11 @@ final class VisionModelController {
     return displayImage.map(UIImage.init(cgImage:))
   }
 
-  var eyebrowText: String {
+  var runtimeLabel: String {
     let entry = customModels.first { $0.identifier == currentModelIdentifier }
     let isCustom = entry?.installedExtension != nil
     let isCoreAI = (entry?.installedExtension ?? remoteModelExtension) == "aimodel"
-    return "\(currentTask)\(isCustom ? " · Custom" : "")\(isCoreAI ? " · Core AI" : " · Core ML")"
-      .uppercased()
+    return "\(currentTask)\(isCustom ? " · Custom" : "") · \(isCoreAI ? "Core AI" : "Core ML")"
   }
 
   isolated deinit {
@@ -535,7 +702,7 @@ final class VisionModelController {
         self.canCancelLoad = progress < 1
       }
     }
-    loadDemo(.bus)
+    loadDemo(.loadingBay)
     if let url = pendingOpenURL {
       pendingOpenURL = nil
       importModel(from: url)
@@ -565,11 +732,6 @@ final class VisionModelController {
 
   func selectTask(_ taskName: String) {
     guard let first = makeModelEntries(for: taskName).first else { return }
-    if taskName == "OBB", source == .demo(.bus) {
-      loadDemo(.boats)
-    } else if taskName != "OBB", source == .demo(.boats) {
-      loadDemo(.bus)
-    }
     loadModel(entry: first, forTask: taskName)
   }
 
@@ -681,7 +843,11 @@ final class VisionModelController {
           self.processLiveBuffer(buf, transform: xform)
         }
       }
-      runOnCurrentStaticFrame()
+      if case .demo(let currentDemo) = source, currentDemo != defaultDemo {
+        loadDemo(defaultDemo)
+      } else {
+        runOnCurrentStaticFrame()
+      }
     }
     endLoading()
   }
@@ -803,7 +969,15 @@ final class VisionModelController {
 
   // MARK: - Input Sources
 
-  private var defaultDemo: DemoScene { currentYOLOTask == .obb ? .boats : .bus }
+  private var defaultDemo: DemoScene {
+    switch currentYOLOTask {
+    case .segment: .bottlingLine
+    case .depth: .operatingRoom
+    case .pose: .assemblyCell
+    case .obb: .containerPort
+    case .detect, .semantic, .classify: .loadingBay
+    }
+  }
 
   private func beginSourceRequest() -> UInt64 {
     sourceToken &+= 1
@@ -1211,7 +1385,7 @@ final class VisionModelController {
       guard let self else { return }
       guard let generation = self.liveState.withLock({ $0.mode == .running ? $0.generation : nil })
       else {
-        self.finishLiveSlot(predictor: nil, drainPending: false)
+        self.finishLiveSlot(predictor: nil)
         return
       }
       guard let predictor = self.predictorBox.predictor, !predictor.isUpdating else {
@@ -1263,12 +1437,12 @@ final class VisionModelController {
     }
   }
 
-  private nonisolated func finishLiveSlot(predictor: BasePredictor?, drainPending: Bool = true) {
+  private nonisolated func finishLiveSlot(predictor: BasePredictor?) {
     let next: (UncheckedSendable<CVPixelBuffer>, CGAffineTransform)? = liveState.withLock { state in
       guard state.inFlightPredictor === predictor else { return nil }
       state.inFlightPredictor = nil
       state.activeRelay = nil
-      if drainPending, state.mode == .running, state.needsProcess, let latest = state.latest {
+      if state.mode == .running, state.needsProcess, let latest = state.latest {
         state.needsProcess = false
         return latest
       }
@@ -1287,9 +1461,8 @@ final class VisionModelController {
     }
     latestResult = result
     resultVersion &+= 1
-    let ms = result.speed * 1000
     let fps = result.fps ?? (result.speed > 0 ? 1.0 / result.speed : 0)
-    fpsText = String(format: "%.1f FPS · %.1f ms", fps, ms)
+    fpsText = String(format: "%.1f FPS", fps)
     let total = result.preMs + result.inferenceMs + result.postMs
     breakdownText =
       total > 0
@@ -1478,7 +1651,12 @@ private final class VisionCameraBridge: NSObject, AVCaptureVideoDataOutputSample
         Task {
           try? await previous?.stopCapture()
           guard await onPicked(self), self.streamLock.withLock({ $0 === stream }) else { return }
-          do { try await stream.startCapture() } catch {
+          do {
+            try await stream.startCapture()
+            if !self.streamLock.withLock({ $0 === stream }) {
+              try? await stream.stopCapture()
+            }
+          } catch {
             self.onError(self, "Window capture failed: \(error.localizedDescription)")
           }
         }

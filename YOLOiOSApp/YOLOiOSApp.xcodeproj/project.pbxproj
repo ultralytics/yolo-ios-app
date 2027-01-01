@@ -25,8 +25,11 @@
 		73D95D1B2D45DB800050E640 /* RemoteModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73D95D1A2D45DB800050E640 /* RemoteModels.swift */; };
 		73F100012F00000100000001 /* YOLOVisionApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73F100022F00000100000001 /* YOLOVisionApp.swift */; };
 		73F100032F00000100000001 /* SpatialStageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73F100042F00000100000001 /* SpatialStageView.swift */; };
-		73F100052F00000100000001 /* DemoBus.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 73F100062F00000100000001 /* DemoBus.jpg */; };
-		73F100072F00000100000001 /* DemoBoats.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 73F100082F00000100000001 /* DemoBoats.jpg */; };
+		73F100052F00000100000001 /* DemoDetect.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 73F100062F00000100000001 /* DemoDetect.jpg */; };
+		73F100072F00000100000001 /* DemoSegment.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 73F100082F00000100000001 /* DemoSegment.jpg */; };
+		73F100112F00000100000001 /* DemoDepth.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 73F1000A2F00000100000001 /* DemoDepth.jpg */; };
+		73F1000B2F00000100000001 /* DemoPose.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 73F1000C2F00000100000001 /* DemoPose.jpg */; };
+		73F1000D2F00000100000001 /* DemoOBB.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 73F1000E2F00000100000001 /* DemoOBB.jpg */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -48,8 +51,11 @@
 		73D95D1A2D45DB800050E640 /* RemoteModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteModels.swift; sourceTree = "<group>"; };
 		73F100022F00000100000001 /* YOLOVisionApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YOLOVisionApp.swift; sourceTree = "<group>"; };
 		73F100042F00000100000001 /* SpatialStageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpatialStageView.swift; sourceTree = "<group>"; };
-		73F100062F00000100000001 /* DemoBus.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = DemoBus.jpg; sourceTree = "<group>"; };
-		73F100082F00000100000001 /* DemoBoats.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = DemoBoats.jpg; sourceTree = "<group>"; };
+		73F100062F00000100000001 /* DemoDetect.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = DemoDetect.jpg; sourceTree = "<group>"; };
+		73F100082F00000100000001 /* DemoSegment.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = DemoSegment.jpg; sourceTree = "<group>"; };
+		73F1000A2F00000100000001 /* DemoDepth.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = DemoDepth.jpg; sourceTree = "<group>"; };
+		73F1000C2F00000100000001 /* DemoPose.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = DemoPose.jpg; sourceTree = "<group>"; };
+		73F1000E2F00000100000001 /* DemoOBB.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = DemoOBB.jpg; sourceTree = "<group>"; };
 		73F100092F00000100000001 /* Info-visionOS.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.info; path = "Info-visionOS.plist"; sourceTree = "<group>"; };
 		7BCB411721C3096100BFC4D0 /* YOLOiOSApp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = YOLOiOSApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -92,8 +98,11 @@
 			children = (
 				73F100022F00000100000001 /* YOLOVisionApp.swift */,
 				73F100042F00000100000001 /* SpatialStageView.swift */,
-				73F100062F00000100000001 /* DemoBus.jpg */,
-				73F100082F00000100000001 /* DemoBoats.jpg */,
+				73F100062F00000100000001 /* DemoDetect.jpg */,
+				73F100082F00000100000001 /* DemoSegment.jpg */,
+				73F1000A2F00000100000001 /* DemoDepth.jpg */,
+				73F1000C2F00000100000001 /* DemoPose.jpg */,
+				73F1000E2F00000100000001 /* DemoOBB.jpg */,
 			);
 			path = visionOS;
 			sourceTree = "<group>";
@@ -197,8 +206,11 @@
 				63CF37212514455300E2DEA1 /* ultralytics_yolo_logotype.png in Resources */,
 				63CF371F2514455300E2DEA1 /* LaunchScreen.storyboard in Resources */,
 				633BC6FB22EDE73D00821BCA /* Settings.bundle in Resources */,
-				73F100052F00000100000001 /* DemoBus.jpg in Resources */,
-				73F100072F00000100000001 /* DemoBoats.jpg in Resources */,
+				73F100052F00000100000001 /* DemoDetect.jpg in Resources */,
+				73F100072F00000100000001 /* DemoSegment.jpg in Resources */,
+				73F100112F00000100000001 /* DemoDepth.jpg in Resources */,
+				73F1000B2F00000100000001 /* DemoPose.jpg in Resources */,
+				73F1000D2F00000100000001 /* DemoOBB.jpg in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -402,8 +414,8 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 0;
 				"EXCLUDED_ARCHS[sdk=macosx*]" = x86_64;
-				"EXCLUDED_SOURCE_FILE_NAMES[sdk=iphone*]" = "YOLOVisionApp.swift SpatialStageView.swift DemoBus.jpg DemoBoats.jpg";
-				"EXCLUDED_SOURCE_FILE_NAMES[sdk=macosx*]" = "YOLOVisionApp.swift SpatialStageView.swift DemoBus.jpg DemoBoats.jpg";
+				"EXCLUDED_SOURCE_FILE_NAMES[sdk=iphone*]" = "YOLOVisionApp.swift SpatialStageView.swift DemoDetect.jpg DemoSegment.jpg DemoDepth.jpg DemoPose.jpg DemoOBB.jpg";
+				"EXCLUDED_SOURCE_FILE_NAMES[sdk=macosx*]" = "YOLOVisionApp.swift SpatialStageView.swift DemoDetect.jpg DemoSegment.jpg DemoDepth.jpg DemoPose.jpg DemoOBB.jpg";
 				"EXCLUDED_SOURCE_FILE_NAMES[sdk=xros*]" = "AppDelegate.swift SceneDelegate.swift ViewController.swift ExternalSceneDelegate.swift ExternalViewController.swift NotificationExtensions.swift ViewController+ExternalDisplay.swift Main.storyboard LaunchScreen.storyboard Settings.bundle Models";
 				"EXCLUDED_SOURCE_FILE_NAMES[sdk=xrsimulator*]" = "AppDelegate.swift SceneDelegate.swift ViewController.swift ExternalSceneDelegate.swift ExternalViewController.swift NotificationExtensions.swift ViewController+ExternalDisplay.swift Main.storyboard LaunchScreen.storyboard Settings.bundle";
 				INFOPLIST_FILE = YOLOiOSApp/Info.plist;
@@ -438,8 +450,8 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 0;
 				"EXCLUDED_ARCHS[sdk=macosx*]" = x86_64;
-				"EXCLUDED_SOURCE_FILE_NAMES[sdk=iphone*]" = "YOLOVisionApp.swift SpatialStageView.swift DemoBus.jpg DemoBoats.jpg";
-				"EXCLUDED_SOURCE_FILE_NAMES[sdk=macosx*]" = "YOLOVisionApp.swift SpatialStageView.swift DemoBus.jpg DemoBoats.jpg";
+				"EXCLUDED_SOURCE_FILE_NAMES[sdk=iphone*]" = "YOLOVisionApp.swift SpatialStageView.swift DemoDetect.jpg DemoSegment.jpg DemoDepth.jpg DemoPose.jpg DemoOBB.jpg";
+				"EXCLUDED_SOURCE_FILE_NAMES[sdk=macosx*]" = "YOLOVisionApp.swift SpatialStageView.swift DemoDetect.jpg DemoSegment.jpg DemoDepth.jpg DemoPose.jpg DemoOBB.jpg";
 				"EXCLUDED_SOURCE_FILE_NAMES[sdk=xros*]" = "AppDelegate.swift SceneDelegate.swift ViewController.swift ExternalSceneDelegate.swift ExternalViewController.swift NotificationExtensions.swift ViewController+ExternalDisplay.swift Main.storyboard LaunchScreen.storyboard Settings.bundle Models";
 				"EXCLUDED_SOURCE_FILE_NAMES[sdk=xrsimulator*]" = "AppDelegate.swift SceneDelegate.swift ViewController.swift ExternalSceneDelegate.swift ExternalViewController.swift NotificationExtensions.swift ViewController+ExternalDisplay.swift Main.storyboard LaunchScreen.storyboard Settings.bundle";
 				INFOPLIST_FILE = YOLOiOSApp/Info.plist;

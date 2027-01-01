@@ -208,7 +208,6 @@ jobs:
     needs: [release, testflight, notes]
     if: ${{ !cancelled() && !failure() && needs.notes.result == 'success' }} # testflight is optional when run by hand
     runs-on: macos-latest # has fastlane
-    timeout-minutes: 90
     environment: app-store
     # A newer release replaces one still waiting on build processing
     concurrency:
@@ -221,6 +220,7 @@ jobs:
     permissions: {}
     steps:
       - name: Wait for TestFlight build and submit for review
+        timeout-minutes: 90
         env:
           APP_STORE_CONNECT_API_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }} # fastlane API key JSON
           NOTES: ${{ needs.notes.outputs.text }}

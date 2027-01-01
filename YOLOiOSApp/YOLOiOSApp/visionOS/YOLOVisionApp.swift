@@ -566,7 +566,6 @@ final class VisionModelController {
     var generation: UInt64 = 0
     var latest: (buffer: UncheckedSendable<CVPixelBuffer>, transform: CGAffineTransform)?
     var needsProcess = false
-    weak var inFlightPredictor: BasePredictor?
     var activeRelay: FrameResultRelay?
 
     mutating func dispatchLatestIfIdle() -> (UncheckedSendable<CVPixelBuffer>, CGAffineTransform)? {
@@ -691,10 +690,6 @@ final class VisionModelController {
     let isCustom = entry?.installedExtension != nil
     let isCoreAI = (entry?.installedExtension ?? remoteModelExtension) == "aimodel"
     return "\(currentTask)\(isCustom ? " · Custom" : "") · \(isCoreAI ? "Core AI" : "Core ML")"
-  }
-
-  isolated deinit {
-    if let tempMovieURL { try? FileManager.default.removeItem(at: tempMovieURL) }
   }
 
   func startIfNeeded() {
@@ -838,7 +833,6 @@ final class VisionModelController {
         self.predictorBox.predictor = predictor
         let next = self.liveState.withLock {
           $0.generation = max($0.generation, newGen)
-          $0.inFlightPredictor = nil
           $0.activeRelay = nil
           $0.busy = false
           return $0.dispatchLatestIfIdle()
@@ -1180,6 +1174,7 @@ final class VisionModelController {
 
   private func startVideo(url: URL) {
     stopLiveStreams()
+    let token = sourceToken
     tempMovieURL = url
     source = .video
     isPaused = false
@@ -1204,13 +1199,15 @@ final class VisionModelController {
     setLiveMode(.running)
     Task { [weak self] in
       if let track = try? await asset.loadTracks(withMediaType: .video).first,
-        let transform = try? await track.load(.preferredTransform)
+        let transform = try? await track.load(.preferredTransform),
+        let self, self.sourceToken == token
       {
-        self?.videoTransform = transform
+        self.videoTransform = transform
       }
+      guard let self, self.sourceToken == token, !self.isPaused else { return }
+      player.play()
+      self.startVideoLoop()
     }
-    player.play()
-    startVideoLoop()
   }
 
   private func startVideoLoop() {
@@ -1360,13 +1357,13 @@ final class VisionModelController {
       guard let self else { return }
       guard let generation = self.liveState.withLock({ $0.mode == .running ? $0.generation : nil })
       else {
-        self.finishLiveSlot(predictor: nil)
+        self.finishLiveSlot(relay: nil)
         return
       }
       guard let predictor = self.predictorBox.predictor, !predictor.isUpdating else {
         self.liveState.withLock {
           if $0.mode == .running, $0.latest != nil { $0.needsProcess = true }
-          if $0.inFlightPredictor == nil { $0.busy = false }
+          if $0.activeRelay == nil { $0.busy = false }
         }
         return
       }
@@ -1384,10 +1381,9 @@ final class VisionModelController {
       }
 
       // Real-time fast path: skips 2D annotation drawing and unused per-instance masks.
-      let relay = FrameResultRelay { [weak self, weak predictor] result in
-        let finished = predictor
-        finished?.isUpdating = false
-        self?.finishLiveSlot(predictor: finished)
+      let relay = FrameResultRelay { [weak self, weak predictor] relay, result in
+        predictor?.isUpdating = false
+        self?.finishLiveSlot(relay: relay)
         Task { @MainActor [weak self] in
           guard let self, self.isLiveSource, !self.isPaused,
             self.inferenceGeneration == generation
@@ -1398,25 +1394,21 @@ final class VisionModelController {
       }
 
       predictor.isUpdating = true
-      self.liveState.withLock {
-        $0.inFlightPredictor = predictor
-        $0.activeRelay = relay
-      }
+      self.liveState.withLock { $0.activeRelay = relay }
       predictor.predict(
         pixelBuffer: orientedBuffer, onResultsListener: relay, onInferenceTime: nil)
 
       // Synchronous error path: `predict` cleared `isUpdating` without invoking `on(result:)`.
       if !predictor.isUpdating {
-        self.finishLiveSlot(predictor: predictor)
+        self.finishLiveSlot(relay: relay)
       }
     }
   }
 
-  private nonisolated func finishLiveSlot(predictor: BasePredictor?) {
+  private nonisolated func finishLiveSlot(relay: FrameResultRelay?) {
     let next = liveState.withLock {
       state -> (UncheckedSendable<CVPixelBuffer>, CGAffineTransform)? in
-      guard state.inFlightPredictor === predictor else { return nil }
-      state.inFlightPredictor = nil
+      guard state.activeRelay === relay else { return nil }
       state.activeRelay = nil
       state.busy = false
       return state.needsProcess ? state.dispatchLatestIfIdle() : nil
@@ -1480,9 +1472,11 @@ private final class PredictorBox: @unchecked Sendable {
 }
 
 private final class FrameResultRelay: ResultsListener, @unchecked Sendable {
-  private let handler: @Sendable (YOLOResult) -> Void
-  init(_ handler: @escaping @Sendable (YOLOResult) -> Void) { self.handler = handler }
-  func on(result: YOLOResult) { handler(result) }
+  private let handler: @Sendable (FrameResultRelay, YOLOResult) -> Void
+  init(_ handler: @escaping @Sendable (FrameResultRelay, YOLOResult) -> Void) {
+    self.handler = handler
+  }
+  func on(result: YOLOResult) { handler(self, result) }
 }
 
 private func copyToTempMovie(_ url: URL) throws -> URL {

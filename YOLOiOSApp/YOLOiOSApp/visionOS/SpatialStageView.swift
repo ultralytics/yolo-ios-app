@@ -375,8 +375,10 @@ private final class SpatialStageRenderer {
   ) {
     let newDims = (cgImage.width, cgImage.height)
     if let existing = slot, dims == newDims {
-      task?.cancel()
+      let previous = task
+      previous?.cancel()
       task = Task {
+        await previous?.value
         guard !Task.isCancelled else { return }
         try? await existing.replace(using: cgImage, options: .init(semantic: .color))
       }

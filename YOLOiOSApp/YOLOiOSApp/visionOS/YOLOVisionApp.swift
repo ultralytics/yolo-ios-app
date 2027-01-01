@@ -346,9 +346,6 @@ private struct VisionContentView: View {
       Text("Controls").font(.headline)
       if controller.supportsThresholds {
         sliderRow(
-          "Confidence", value: $controller.confidence, range: 0.05...0.95, format: "%.2f"
-        ) { controller.thresholdsDidChange() }
-        sliderRow(
           "IoU", value: $controller.iou, range: 0.05...0.95, format: "%.2f"
         ) { controller.thresholdsDidChange() }
         sliderRow(
@@ -360,9 +357,6 @@ private struct VisionContentView: View {
         ) { controller.thresholdsDidChange() }
       }
       if controller.currentYOLOTask == .depth {
-        sliderRow(
-          "3D Relief", value: $controller.reliefDepth, range: 0.04...0.24, format: "%.2f m"
-        ) {}
         Toggle("Depth Colormap", isOn: $controller.showDepthColormap)
           .font(.subheadline)
         if let depth = controller.latestResult?.depthMap {
@@ -604,6 +598,7 @@ final class VisionModelController {
   private var started = false
   private var pendingOpenURL: URL?
   private var sourceToken: UInt64 = 0
+  private var loadSourceToken: UInt64 = 0
   private var pendingCameraToken: UInt64?
   private var activeLoadingEntry: ModelEntry?
   private var staticCIImage: CIImage?
@@ -752,6 +747,7 @@ final class VisionModelController {
     guard !isLoadingModel else { return }
     isLoadingModel = true
     activeLoadingEntry = entry
+    loadSourceToken = sourceToken
     downloadProgress = 0
 
     let yoloTask = appTasks.first { $0.name == taskName }?.yoloTask ?? .detect
@@ -809,6 +805,7 @@ final class VisionModelController {
     success: Bool, entry: ModelEntry, taskName: String, predictor: BasePredictor?
   ) {
     if success, let predictor {
+      let taskChanged = taskName != currentTask
       currentTask = taskName
       currentModelName =
         entry.installedURL == nil ? processString(entry.displayName) : entry.displayName
@@ -843,8 +840,10 @@ final class VisionModelController {
           self.processLiveBuffer(buf, transform: xform)
         }
       }
-      if case .demo(let currentDemo) = source, currentDemo != defaultDemo {
-        loadDemo(defaultDemo)
+      if taskChanged, sourceToken == loadSourceToken, case .demo(let currentDemo) = source,
+        currentDemo != defaultDemo
+      {
+        applyDemo(defaultDemo)
       } else {
         runOnCurrentStaticFrame()
       }
@@ -996,6 +995,10 @@ final class VisionModelController {
 
   func loadDemo(_ demo: DemoScene) {
     stopLiveStreams()
+    applyDemo(demo)
+  }
+
+  private func applyDemo(_ demo: DemoScene) {
     source = .demo(demo)
     guard let url = Bundle.main.url(forResource: demo.rawValue, withExtension: "jpg"),
       let uiImage = UIImage(contentsOfFile: url.path)

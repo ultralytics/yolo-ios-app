@@ -584,7 +584,7 @@ private final class SpatialStageRenderer {
         ],
         color: color.color, thickness: isSelected ? 0.0055 : 0.0036, dimmed: dimmed)
 
-      if activePills < Self.maxPills || isSelected {
+      if activePills < Self.maxPills {
         let label = DetectionLabelStyle.text(className: box.cls, confidence: CGFloat(box.conf))
         let clampedX = max(-stageSize.x * 0.42, min(stageSize.x * 0.42, (minX + maxX) * 0.5))
         placePill(
@@ -619,7 +619,7 @@ private final class SpatialStageRenderer {
         corners: corners, color: color.color, thickness: isSelected ? 0.005 : 0.003,
         dimmed: dimmed)
 
-      if activePills < maxOBBPills || isSelected {
+      if activePills < maxOBBPills {
         let topPoint = corners.max(by: { $0.y < $1.y }) ?? corners[0]
         let clampedX = max(-stageSize.x * 0.42, min(stageSize.x * 0.42, topPoint.x))
         let label = DetectionLabelStyle.text(
@@ -736,8 +736,8 @@ private final class SpatialStageRenderer {
     dimmed: Bool,
     onTap: @escaping () -> Void
   ) {
-    let index = min(slot, Self.maxPills - 1)
-    if slot < Self.maxPills { slot += 1 }
+    let index = slot
+    slot += 1
     while pillSlots.count <= index {
       let state = DetectionPillState()
       let entity = Entity()

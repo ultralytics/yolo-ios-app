@@ -431,6 +431,7 @@ final class VisionModelController {
     var busy = false
     var active = false
     var generation: UInt64 = 0
+    var pending: (buffer: UncheckedSendable<CVPixelBuffer>, transform: CGAffineTransform)?
     weak var inFlightPredictor: BasePredictor?
     var activeRelay: FrameResultRelay?
   }
@@ -463,7 +464,8 @@ final class VisionModelController {
 
   private var started = false
   private var pendingOpenURL: URL?
-  private var cameraStarting = false
+  private var sourceToken: UInt64 = 0
+  private var pendingCameraToken: UInt64?
   private var activeLoadingEntry: ModelEntry?
   private var staticCIImage: CIImage?
   private var inferenceGeneration: UInt64 = 0
@@ -636,6 +638,18 @@ final class VisionModelController {
     success: Bool, entry: ModelEntry, taskName: String, predictor: BasePredictor?
   ) {
     if success, let predictor {
+      currentTask = taskName
+      currentModelName =
+        entry.installedURL == nil ? processString(entry.displayName) : entry.displayName
+      currentModelIdentifier = entry.identifier
+      UserDefaults.standard.set(taskName, forKey: "selectedTask")
+      UserDefaults.standard.set(
+        entry.installedURL == nil ? nil : entry.identifier, forKey: "selectedCustomModel")
+      inferenceGeneration &+= 1
+      let newGen = inferenceGeneration
+      latestResult = nil
+      resultVersion &+= 1
+      selectedDetectionIndex = nil
       let conf = confidence
       let iouVal = iou
       let maxVal = maxItems
@@ -645,20 +659,22 @@ final class VisionModelController {
         predictor.setIouThreshold(iou: iouVal)
         predictor.setNumItemsThreshold(numItems: maxVal)
         self.predictorBox.predictor = predictor
-        self.liveState.withLock {
-          $0.busy = false
+        let next: (UncheckedSendable<CVPixelBuffer>, CGAffineTransform)? = self.liveState.withLock {
+          $0.generation = newGen
           $0.inFlightPredictor = nil
           $0.activeRelay = nil
+          if $0.active, let pending = $0.pending {
+            $0.pending = nil
+            $0.busy = true
+            return pending
+          }
+          $0.busy = false
+          return nil
+        }
+        if let (buf, xform) = next {
+          self.processLiveBuffer(buf, transform: xform)
         }
       }
-      currentTask = taskName
-      currentModelName =
-        entry.installedURL == nil ? processString(entry.displayName) : entry.displayName
-      currentModelIdentifier = entry.identifier
-      UserDefaults.standard.set(taskName, forKey: "selectedTask")
-      UserDefaults.standard.set(
-        entry.installedURL == nil ? nil : entry.identifier, forKey: "selectedCustomModel")
-      invalidateResults()
       runOnCurrentStaticFrame()
     }
     endLoading()
@@ -770,7 +786,13 @@ final class VisionModelController {
 
   private var defaultDemo: DemoScene { currentYOLOTask == .obb ? .boats : .bus }
 
+  private func beginSourceRequest() -> UInt64 {
+    sourceToken &+= 1
+    return sourceToken
+  }
+
   func stopLiveStreamsIfNeeded() {
+    sourceToken &+= 1
     guard isLiveSource else { return }
     loadDemo(defaultDemo)
   }
@@ -785,15 +807,21 @@ final class VisionModelController {
   }
 
   func loadPickedMedia(_ item: PhotosPickerItem) async {
+    let token = beginSourceRequest()
     // Check movie types first so large videos never load into RAM via Data.
     if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
       if let movie = try? await item.loadTransferable(type: PickedMovie.self) {
-        startVideo(url: movie.url)
+        if sourceToken == token {
+          startVideo(url: movie.url)
+        } else {
+          try? FileManager.default.removeItem(at: movie.url)
+        }
       }
       return
     }
     if let data = try? await item.loadTransferable(type: Data.self),
-      let uiImage = UIImage(data: data)
+      let uiImage = UIImage(data: data),
+      sourceToken == token
     {
       stopLiveStreams()
       source = .photo
@@ -804,26 +832,38 @@ final class VisionModelController {
   func handleDrop(_ providers: [NSItemProvider]) -> Bool {
     guard let provider = providers.first else { return false }
     if provider.hasItemConformingToTypeIdentifier(UTType.movie.identifier) {
+      let token = beginSourceRequest()
       provider.loadFileRepresentation(forTypeIdentifier: UTType.movie.identifier) {
         [weak self] url, _ in
         guard let url else { return }
         do {
           let copy = try copyToTempMovie(url)
-          Task { @MainActor in self?.startVideo(url: copy) }
+          Task { @MainActor in
+            guard let self, self.sourceToken == token else {
+              try? FileManager.default.removeItem(at: copy)
+              return
+            }
+            self.startVideo(url: copy)
+          }
         } catch {
-          Task { @MainActor in self?.alertMessage = "Failed to open dropped video." }
+          Task { @MainActor in
+            guard let self, self.sourceToken == token else { return }
+            self.alertMessage = "Failed to open dropped video."
+          }
         }
       }
       return true
     }
     if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+      let token = beginSourceRequest()
       provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) {
         [weak self] data, _ in
         guard let data, let image = UIImage(data: data) else { return }
         Task { @MainActor in
-          self?.stopLiveStreams()
-          self?.source = .photo
-          self?.setStaticImage(image)
+          guard let self, self.sourceToken == token else { return }
+          self.stopLiveStreams()
+          self.source = .photo
+          self.setStaticImage(image)
         }
       }
       return true
@@ -836,13 +876,14 @@ final class VisionModelController {
       loadDemo(defaultDemo)
       return
     }
-    guard !cameraStarting else { return }
-    cameraStarting = true
+    guard pendingCameraToken != sourceToken else { return }
+    let token = beginSourceRequest()
+    pendingCameraToken = token
     Task { [weak self] in
       let granted = await AVCaptureDevice.requestAccess(for: .video)
-      guard let self else { return }
+      guard let self, self.sourceToken == token else { return }
       guard granted else {
-        self.cameraStarting = false
+        self.pendingCameraToken = nil
         self.alertMessage = "Camera access was denied."
         return
       }
@@ -850,7 +891,11 @@ final class VisionModelController {
         self?.ingestLivePixelBuffer(pixelBuffer)
       }
       let started = await bridge.start()
-      self.cameraStarting = false
+      guard self.sourceToken == token else {
+        bridge.stop()
+        return
+      }
+      self.pendingCameraToken = nil
       guard started else {
         self.alertMessage =
           "No live camera is available here. Connect an external UVC camera or enable your Persona on Apple Vision Pro."
@@ -904,6 +949,7 @@ final class VisionModelController {
       videoPlayer?.pause()
       videoLoopTask?.cancel()
       videoLoopTask = nil
+      runOnCurrentStaticFrame()
     } else {
       inferenceGeneration &+= 1
       setLiveActive(isLiveSource)
@@ -965,6 +1011,7 @@ final class VisionModelController {
   }
 
   private func stopLiveStreams() {
+    sourceToken &+= 1
     setLiveActive(false)
     videoLoopTask?.cancel()
     videoLoopTask = nil
@@ -994,6 +1041,7 @@ final class VisionModelController {
     liveState.withLock {
       $0.active = active
       $0.generation = gen
+      if !active { $0.pending = nil }
     }
   }
 
@@ -1027,7 +1075,7 @@ final class VisionModelController {
     let ci: CIImage?
     if !isLiveSource {
       ci = staticCIImage
-    } else if isPaused, let cg = displayImage {
+    } else if isPaused || source == .window, let cg = displayImage {
       ci = CIImage(cgImage: cg)
     } else {
       ci = nil
@@ -1040,6 +1088,7 @@ final class VisionModelController {
     staticInferenceInFlight = true
     pendingStaticRerun = false
     let generation = inferenceGeneration
+    let capturedFrame = frameVersion
     inferenceQueue.async { [weak self] in
       guard let self, let predictor = self.predictorBox.predictor else {
         Task { @MainActor [weak self] in
@@ -1051,7 +1100,7 @@ final class VisionModelController {
       Task { @MainActor [weak self] in
         guard let self else { return }
         self.staticInferenceInFlight = false
-        if self.inferenceGeneration == generation {
+        if self.inferenceGeneration == generation, self.frameVersion == capturedFrame {
           self.publish(result: result, cgImage: nil)
         }
         if self.pendingStaticRerun {
@@ -1062,13 +1111,14 @@ final class VisionModelController {
     }
   }
 
-  /// Lock-gated live frame path: skips allocating `CIImage`/`CGImage` when busy or stopped, and supports both
-  /// synchronous predictors and `Segmenter`'s asynchronous mask-rendering callback.
+  /// Lock-gated live frame path: coalesces to the latest frame while busy (so still window captures never stay
+  /// stuck on a pre-scroll frame) and supports both synchronous predictors and `Segmenter`'s async mask callback.
   private nonisolated func ingestLivePixelBuffer(
     _ buffer: CVPixelBuffer, transform: CGAffineTransform = .identity
   ) {
-    let generation: UInt64? = liveState.withLock { state in
-      guard state.active else { return nil }
+    let retained = UncheckedSendable(buffer)
+    let shouldDispatch: Bool = liveState.withLock { state in
+      guard state.active else { return false }
       if state.busy {
         // Recover if an async predictor cleared `isUpdating` on error without calling `on(result:)`.
         if let predictor = state.inFlightPredictor, !predictor.isUpdating {
@@ -1076,29 +1126,31 @@ final class VisionModelController {
           state.inFlightPredictor = nil
           state.activeRelay = nil
         } else {
-          return nil
+          state.pending = (retained, transform)
+          return false
         }
       }
       state.busy = true
-      return state.generation
+      state.pending = nil
+      return true
     }
-    guard let generation else { return }
+    guard shouldDispatch else { return }
+    processLiveBuffer(retained, transform: transform)
+  }
 
-    // Retain CVPixelBuffer safely for the serial inference queue.
-    let retainedBuffer = UncheckedSendable(buffer)
+  private nonisolated func processLiveBuffer(
+    _ retainedBuffer: UncheckedSendable<CVPixelBuffer>, transform: CGAffineTransform
+  ) {
     inferenceQueue.async { [weak self] in
       guard let self else { return }
-      let canProceed = self.liveState.withLock { state -> Bool in
-        guard state.active, state.generation == generation else {
-          if state.generation == generation, state.inFlightPredictor == nil { state.busy = false }
-          return false
-        }
-        return true
+      guard let generation = self.liveState.withLock({ $0.active ? $0.generation : nil }) else {
+        self.finishLiveSlot(predictor: nil, drainPending: false)
+        return
       }
-      guard canProceed else { return }
       guard let predictor = self.predictorBox.predictor, !predictor.isUpdating else {
         self.liveState.withLock {
-          if $0.generation == generation, $0.inFlightPredictor == nil { $0.busy = false }
+          if $0.active, $0.pending == nil { $0.pending = (retainedBuffer, transform) }
+          if $0.inFlightPredictor == nil { $0.busy = false }
         }
         return
       }
@@ -1119,13 +1171,7 @@ final class VisionModelController {
       let relay = FrameResultRelay { [weak self, weak predictor] result in
         let finished = predictor
         finished?.isUpdating = false
-        self?.liveState.withLock {
-          if $0.inFlightPredictor === finished {
-            $0.busy = false
-            $0.inFlightPredictor = nil
-            $0.activeRelay = nil
-          }
-        }
+        self?.finishLiveSlot(predictor: finished)
         Task { @MainActor [weak self] in
           guard let self, self.isLiveSource, !self.isPaused,
             self.inferenceGeneration == generation
@@ -1145,14 +1191,25 @@ final class VisionModelController {
 
       // Synchronous error path: `predict` cleared `isUpdating` without invoking `on(result:)`.
       if !predictor.isUpdating {
-        self.liveState.withLock {
-          if $0.inFlightPredictor === predictor {
-            $0.busy = false
-            $0.inFlightPredictor = nil
-            $0.activeRelay = nil
-          }
-        }
+        self.finishLiveSlot(predictor: predictor)
       }
+    }
+  }
+
+  private nonisolated func finishLiveSlot(predictor: BasePredictor?, drainPending: Bool = true) {
+    let next: (UncheckedSendable<CVPixelBuffer>, CGAffineTransform)? = liveState.withLock { state in
+      guard state.inFlightPredictor === predictor else { return nil }
+      state.inFlightPredictor = nil
+      state.activeRelay = nil
+      if drainPending, state.active, let pending = state.pending {
+        state.pending = nil
+        return pending
+      }
+      state.busy = false
+      return nil
+    }
+    if let (buf, xform) = next {
+      processLiveBuffer(buf, transform: xform)
     }
   }
 
@@ -1334,7 +1391,6 @@ private final class VisionCameraBridge: NSObject, AVCaptureVideoDataOutputSample
     }
 
     func contentSharingPicker(_: SCContentSharingPicker, didCancelFor _: SCStream?) {
-      Task { @MainActor in self.stop() }
       onCancel()
     }
 
@@ -1351,6 +1407,7 @@ private final class VisionCameraBridge: NSObject, AVCaptureVideoDataOutputSample
         try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
         Task {
           try? await previous?.stopCapture()
+          guard self.streamLock.withLock({ $0 === stream }) else { return }
           do { try await stream.startCapture() } catch {
             self.onError("Window capture failed: \(error.localizedDescription)")
           }
@@ -1361,12 +1418,10 @@ private final class VisionCameraBridge: NSObject, AVCaptureVideoDataOutputSample
     }
 
     func contentSharingPickerStartDidFailWithError(_ error: any Error) {
-      Task { @MainActor in self.stop() }
       onError("Window capture failed: \(error.localizedDescription)")
     }
 
     func stream(_: SCStream, didStopWithError error: any Error) {
-      Task { @MainActor in self.stop() }
       onCancel()
     }
 
@@ -1377,7 +1432,8 @@ private final class VisionCameraBridge: NSObject, AVCaptureVideoDataOutputSample
         let attachments = CMSampleBufferGetSampleAttachmentsArray(
           sampleBuffer, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
         let statusRaw = attachments.first?[.status] as? Int,
-        SCFrameStatus(rawValue: statusRaw) == .complete,
+        let status = SCFrameStatus(rawValue: statusRaw),
+        status == .complete || status == .started,
         let buffer = CMSampleBufferGetImageBuffer(sampleBuffer)
       else { return }
       onFrame(buffer)

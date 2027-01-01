@@ -13,6 +13,7 @@ import AVFoundation
 import UIKit
 import Vision
 
+#if !os(visionOS)
 func aspectFillDisplayRect(for normalizedRect: CGRect, imageSize: CGSize, viewSize: CGSize)
   -> CGRect
 {
@@ -1413,6 +1414,7 @@ public final class YOLOView: UIView, VideoCaptureDelegate {
     videoCapture.inferenceOK = ok
   }
 }
+#endif
 
 public func processString(_ input: String) -> String {
   var output = input.replacingOccurrences(

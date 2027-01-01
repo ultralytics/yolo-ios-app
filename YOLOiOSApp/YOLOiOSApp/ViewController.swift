@@ -11,22 +11,13 @@
 //  inference, and handles capturing and sharing detection results. It also tracks model download progress and adapts
 //  the layout to different device orientations.
 
+#if !os(visionOS)
 import AVFoundation
 import AudioToolbox
 import CoreML
 import CoreMedia
 import UIKit
 import UltralyticsYOLO
-
-let appTasks: [(name: String, shortName: String, folder: String, yoloTask: YOLOTask)] = [
-  ("Detect", "Det", "Models/Detect", .detect),
-  ("Segment", "Seg", "Models/Segment", .segment),
-  ("Semantic", "Sem", "Models/Semantic", .semantic),
-  ("Depth", "Depth", "Models/Depth", .depth),
-  ("Classify", "Cls", "Models/Classify", .classify),
-  ("Pose", "Pose", "Models/Pose", .pose),
-  ("OBB", "OBB", "Models/OBB", .obb),
-]
 
 /// The main view controller for the YOLO iOS application, handling model selection and visualization.
 class ViewController: UIViewController, YOLOViewDelegate {
@@ -136,7 +127,7 @@ class ViewController: UIViewController, YOLOViewDelegate {
     // Optional external display setup — dormant unless a monitor/TV is connected. See ExternalDisplay/ for details.
     setupExternalDisplayNotifications()
 
-    appTasks.forEach { modelsForTask[$0.name] = getModelFiles(in: $0.folder) }
+    appTasks.forEach { modelsForTask[$0.name] = bundledModelFiles(in: $0.folder) }
 
     setupModelActions()
 
@@ -158,7 +149,7 @@ class ViewController: UIViewController, YOLOViewDelegate {
         preferredModelExtension != remoteModelExtension
       else { return }
       remoteModelExtension = preferredModelExtension
-      appTasks.forEach { self.modelsForTask[$0.name] = self.getModelFiles(in: $0.folder) }
+      appTasks.forEach { self.modelsForTask[$0.name] = bundledModelFiles(in: $0.folder) }
       if self.currentModels.first(where: { $0.identifier == self.currentModelIdentifier })?
         .installedURL != nil
       {
@@ -253,25 +244,6 @@ class ViewController: UIViewController, YOLOViewDelegate {
     view.overrideUserInterfaceStyle = .dark
   }
 
-  private func getModelFiles(in folderName: String) -> [String] {
-    guard let folderURL = Bundle.main.url(forResource: folderName, withExtension: nil),
-      let fileURLs = try? FileManager.default.contentsOfDirectory(
-        at: folderURL, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]
-      )
-    else { return [] }
-
-    let modelFiles =
-      fileURLs
-      .filter {
-        // With the Core AI setting on, the app lists Core AI models only: bundled `.aimodel` and remote `.aimodel.zip`.
-        (remoteModelExtension == "aimodel" ? ["aimodel"] : ["mlmodel", "mlpackage"])
-          .contains($0.pathExtension)
-      }
-      .map { $0.lastPathComponent }
-
-    return modelFiles.sorted()
-  }
-
   private func loadSavedModelOrFirstOfficial() {
     if let savedModel = ModelCacheManager.shared.customModels.first(where: {
       $0.identifier == UserDefaults.standard.string(forKey: "selectedCustomModel")
@@ -292,7 +264,7 @@ class ViewController: UIViewController, YOLOViewDelegate {
 
   private func showModelEntries(for taskName: String) {
     currentModels =
-      makeModelEntries(for: taskName)
+      makeModelEntries(for: taskName, localFiles: modelsForTask[taskName])
       + ModelCacheManager.shared.customModels.filter { entry in
         appTasks.first(where: { String(describing: $0.yoloTask) == entry.task })?.name == taskName
       }
@@ -302,30 +274,6 @@ class ViewController: UIViewController, YOLOViewDelegate {
     guard !currentTask.isEmpty else { return }
     showModelEntries(for: currentTask)
     if !currentModelName.isEmpty { labelName.text = currentModelName }
-  }
-
-  private func makeModelEntries(for taskName: String) -> [ModelEntry] {
-    let task = String(describing: appTasks.first { $0.name == taskName }!.yoloTask)
-    let localFileNames = modelsForTask[taskName] ?? []
-    let localEntries = localFileNames.map { fileName -> ModelEntry in
-      ModelEntry(
-        displayName: (fileName as NSString).deletingPathExtension,
-        identifier: fileName,
-        isLocalBundle: true,
-        remoteURL: nil, task: task
-      )
-    }
-
-    let remoteList = remoteModelsInfo[taskName] ?? []
-    let officialEntries = remoteList.map { (modelName, url) -> ModelEntry in
-      localEntries.first(where: { $0.displayName.lowercased() == modelName.lowercased() })
-        ?? ModelEntry(
-          displayName: modelName, identifier: modelName, isLocalBundle: false, remoteURL: url,
-          task: task)
-    }
-    let officialNames = Set(officialEntries.map { $0.displayName.lowercased() })
-    return officialEntries
-      + localEntries.filter { !officialNames.contains($0.displayName.lowercased()) }
   }
 
   func loadModel(entry: ModelEntry, forTask task: String) {
@@ -571,7 +519,7 @@ class ViewController: UIViewController, YOLOViewDelegate {
       custom: ModelCacheManager.shared.customModels,
       official: appTasks.compactMap { task in
         let names = Set((remoteModelsInfo[task.name] ?? []).map { $0.modelName.lowercased() })
-        let entries = makeModelEntries(for: task.name).filter {
+        let entries = makeModelEntries(for: task.name, localFiles: modelsForTask[task.name]).filter {
           names.contains($0.displayName.lowercased())
         }
         return entries.isEmpty ? nil : (task: task.name, entries: entries)
@@ -1192,3 +1140,4 @@ extension ViewController {
   }
 
 }
+#endif

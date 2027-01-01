@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-# 🚀 适用于 iOS 的 Ultralytics YOLO：App 与 Swift Package
+# 🚀 适用于 Apple 平台的 Ultralytics YOLO：iOS、macOS 与 visionOS App 及 Swift Package
 
 [![Ultralytics Actions](https://github.com/ultralytics/yolo-ios-app/actions/workflows/format.yml/badge.svg)](https://github.com/ultralytics/yolo-ios-app/actions/workflows/format.yml)
 [![CI](https://github.com/ultralytics/yolo-ios-app/actions/workflows/ci.yml/badge.svg)](https://github.com/ultralytics/yolo-ios-app/actions/workflows/ci.yml)
@@ -12,7 +12,7 @@
 [![Ultralytics Forums](https://img.shields.io/discourse/users?server=https%3A%2F%2Fcommunity.ultralytics.com&logo=discourse&label=Forums&color=blue)](https://community.ultralytics.com)
 [![Ultralytics Reddit](https://img.shields.io/reddit/subreddit-subscribers/ultralytics?style=flat&logo=reddit&logoColor=white&label=Reddit&color=blue)](https://reddit.com/r/ultralytics)
 
-[Ultralytics YOLO](https://github.com/ultralytics/ultralytics) for iOS 提供设备端[实时推理](https://www.ultralytics.com/glossary/real-time-inference)，支持[目标检测](https://www.ultralytics.com/glossary/object-detection)、实例分割、语义分割、深度估计、图像分类、姿态估计以及旋转框检测。该 SDK 同时支持 [YOLO11](https://docs.ultralytics.com/models/yolo11)（使用 Core ML NMS）和 [YOLO26 模型](https://platform.ultralytics.com/ultralytics/yolo26)（官方资源使用 `nms=False` 实现无 NMS 推理）。你可以从 [App Store](https://apps.apple.com/cn/app/ultralytics-yolo/id1452689527) 下载应用，或将 Swift package 集成到你自己的应用中。
+[Ultralytics YOLO](https://github.com/ultralytics/ultralytics) 面向 iOS、iPadOS、macOS 和 visionOS 提供设备端[实时推理](https://www.ultralytics.com/glossary/real-time-inference)，支持[目标检测](https://www.ultralytics.com/glossary/object-detection)、实例分割、语义分割、深度估计、图像分类、姿态估计以及旋转框检测。该 SDK 同时支持 [YOLO11](https://docs.ultralytics.com/models/yolo11)（使用 Core ML NMS）和 [YOLO26 模型](https://platform.ultralytics.com/ultralytics/yolo26)（官方资源使用 `nms=False` 实现无 NMS 推理）。你可以从 [App Store](https://apps.apple.com/cn/app/ultralytics-yolo/id1452689527) 下载适用于 iPhone、iPad、Mac 和 Apple Vision Pro 的通用应用，或将 Swift package 集成到你自己的应用中。
 
 <div align="center">
   <br>
@@ -28,34 +28,35 @@
 
 ## ✨ 功能特性
 
-- 全程使用 Swift 与 Core ML，运行在 Apple Neural Engine 上
-- 可在 iOS 27 及更高版本的真机上选择启用 Apple Core AI（`.aimodel`）模型；Core ML（`.mlpackage`）仍是默认格式
+- 全程使用 Swift、Core ML 与 Apple Core AI，在 iPhone、iPad、Mac 和 Apple Vision Pro 的 Apple Neural Engine 上运行
+- 可在 iOS 27+ 和 macOS 27+ 真机上选择启用 Apple Core AI（`.aimodel`）模型（默认仍为 Core ML `.mlpackage`）；visionOS 27+ 真机原生使用 Core AI
+- 在 Apple Vision Pro 上提供立体 3D 深度浮雕以及分层 3D 边界框、掩膜、OBB 与姿态骨架可视化
 - 在最新款 iPhone 上达到相机帧率（约 30 FPS）的实时推理——设备端性能分析见 [docs/performance.md](docs/performance.md)
 - 遵循 Apple 界面规范的原生 UI
 - 同时支持 YOLO26 与 YOLO11 模型，包括无 NMS 和原始输出
 - 无第三方依赖——纯 Swift，仅依赖 Apple 官方框架
 
-| 功能                  | iOS | 详细说明                     |
-| --------------------- | --- | ---------------------------- |
-| 目标检测              | ✅  | 边界框、类别标签和置信度分数 |
-| 实例分割              | ✅  | 实例掩膜、边界框和类别       |
-| 语义分割              | ✅  | 密集逐像素类别图             |
-| 深度估计              | ✅  | 密集公制深度图               |
-| 图像分类              | ✅  | 最高类别预测和分数           |
-| 姿态估计              | ✅  | 关键点、边界框和置信度分数   |
-| 定向边界框（OBB）检测 | ✅  | 旋转框和多边形角点           |
+| 功能                  | iOS / Mac | visionOS | 详细说明                         |
+| --------------------- | --------- | -------- | -------------------------------- |
+| 目标检测              | ✅        | ✅       | 边界框、类别标签和置信度分数     |
+| 实例分割              | ✅        | ✅       | 实例掩膜、边界框和类别           |
+| 语义分割              | ✅        | ✅       | 密集逐像素类别图                 |
+| 深度估计              | ✅        | ✅       | 密集公制深度图（Vision 3D 浮雕） |
+| 图像分类              | ✅        | ✅       | 最高类别预测和分数               |
+| 姿态估计              | ✅        | ✅       | 关键点、边界框和置信度分数       |
+| 定向边界框（OBB）检测 | ✅        | ✅       | 旋转框和多边形角点               |
 
 ## 📂 仓库内容
 
 此仓库包含两个用于在 Apple 平台上运行 YOLO 模型（[边缘 AI](https://www.ultralytics.com/glossary/edge-ai)）的组件：
 
-### [**Ultralytics YOLO iOS App（主应用）**](https://github.com/ultralytics/yolo-ios-app/tree/main/YOLOiOSApp)
+### [**Ultralytics YOLO App（iOS、macOS 与 visionOS）**](https://github.com/ultralytics/yolo-ios-app/tree/main/YOLOiOSApp)
 
-这是主要的 iOS 应用，可通过设备相机或图片库轻松进行实时 YOLO 推理。发布的应用打包了全部七个官方 nano Core ML 模型，更大的变体可按需下载；你也可以将自己的 [Core ML](https://developer.apple.com/documentation/coreml) 或可选启用的 Core AI（`.aimodel`，iOS 27+ 真机）模型添加到应用工程中进行测试。
+单一多平台应用 target 原生支持 iPhone、iPad、Mac（Mac Catalyst）和 Apple Vision Pro（visionOS 27+，RealityKit 立体 3D 舞台）。发布版本打包全部七个官方 nano 模型（iOS/Mac 使用 Core ML，visionOS 27+ 真机使用 Core AI），更大变体按需下载，并支持从 Ultralytics Platform 导入自定义 [Core ML](https://developer.apple.com/documentation/coreml) 或 Core AI（`.aimodel`）模型。
 
 ### [**Swift Package（YOLO 库）**](https://github.com/ultralytics/yolo-ios-app/tree/main/Sources/UltralyticsYOLO)
 
-这是一个面向 iOS、iPadOS 和 Mac（通过 [Mac Catalyst](https://developer.apple.com/mac-catalyst/)）的轻量级 [Swift](https://developer.apple.com/swift/) package，负责 YOLO26 等 YOLO 模型在应用中的加载、推理与后处理，只需几行 [SwiftUI](https://developer.apple.com/xcode/swiftui/) 代码：
+这是一个面向 iOS、iPadOS、Mac（通过 [Mac Catalyst](https://developer.apple.com/mac-catalyst/)）和 visionOS 的轻量级 [Swift](https://developer.apple.com/swift/) package，负责 YOLO26 等 YOLO 模型在应用中的加载、推理与后处理，只需几行 [SwiftUI](https://developer.apple.com/xcode/swiftui/) 代码：
 
 ```swift
 // 对 UIImage 执行推理

@@ -51,10 +51,10 @@ final class CoreAIRequest: VNRequest, @unchecked Sendable {
 }
 
 extension BasePredictor {
-  /// Whether this build and OS can run Core AI (`.aimodel`) models: iOS 27 or later on a device.
+  /// Whether this build and OS can run Core AI (`.aimodel`) models: iOS 27 or visionOS 27 and later on a device.
   public static var isCoreAIAvailable: Bool {
     #if canImport(CoreAI) && arch(arm64)
-      if #available(iOS 27.0, *) { return true }
+      if #available(iOS 27.0, visionOS 27.0, *) { return true }
     #endif
     return false
   }
@@ -70,7 +70,7 @@ extension BasePredictor {
   /// Loads a Core AI model and installs it as this predictor's request.
   func loadCoreAIModel(at url: URL, useGpu: Bool, functionName: String?) throws {
     #if canImport(CoreAI) && arch(arm64)
-      if #available(iOS 27.0, *) {
+      if #available(iOS 27.0, visionOS 27.0, *) {
         let metadata = try Self.coreAIMetadata(at: url)
         labels = Self.parseLabels(from: metadata)
         colors = Self.parseColors(from: metadata)
@@ -176,7 +176,7 @@ extension BasePredictor {
 }
 
 #if canImport(CoreAI) && arch(arm64)
-  @available(iOS 27.0, *)
+  @available(iOS 27.0, visionOS 27.0, *)
   extension CoreAIRequest {
     /// Loads and specializes an `.aimodel`. `useGpu` keeps its SDK meaning of hardware acceleration: when true Core AI
     /// prefers the Neural Engine, with the GPU and CPU still allowed, and when false inference is pinned to the CPU.

@@ -38,7 +38,11 @@ public enum DetectionLabelStyle {
 
   public static func configure(_ textLayer: CATextLayer, fontSize: CGFloat) {
     let font = font(size: fontSize)
-    textLayer.contentsScale = UIScreen.main.scale
+    #if os(visionOS)
+      textLayer.contentsScale = 2.0
+    #else
+      textLayer.contentsScale = UIScreen.main.scale
+    #endif
     textLayer.fontSize = fontSize
     textLayer.font = font
     textLayer.alignmentMode = .center

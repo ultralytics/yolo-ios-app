@@ -58,6 +58,22 @@ let skeleton = [
   [5, 7],
 ]
 
+extension Keypoints {
+  /// 1-indexed COCO-17 limb connections shared by 2D and spatial pose renderers.
+  public static let skeleton = UltralyticsYOLO.skeleton
+
+  /// Color for keypoint `index` (uses the COCO-17 pose palette when `count == 17`).
+  public static func keypointColor(at index: Int, count: Int = 17) -> UIColor {
+    count == kptColorIndices.count && index < kptColorIndices.count
+      ? posePalette[kptColorIndices[index]] : ultralyticsColors[index % ultralyticsColors.count]
+  }
+
+  /// Color for limb `index` in `Keypoints.skeleton`.
+  public static func limbColor(at index: Int) -> UIColor {
+    posePalette[limbColorIndices[index % limbColorIndices.count]]
+  }
+}
+
 /// A class color with its label text color and mask pixel, derived once per palette entry or model color.
 public struct ClassColor: @unchecked Sendable {
   /// The opaque class color.

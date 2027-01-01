@@ -1,5 +1,6 @@
 // Ultralytics 🚀 AGPL-3.0 License - https://ultralytics.com/license
 
+#if !os(visionOS)
 import UIKit
 import UltralyticsYOLO
 
@@ -99,3 +100,4 @@ class ExternalViewController: UIViewController {
 
   override var prefersHomeIndicatorAutoHidden: Bool { true }
 }
+#endif

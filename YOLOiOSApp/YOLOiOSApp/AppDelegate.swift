@@ -1,5 +1,6 @@
 // Ultralytics 🚀 AGPL-3.0 License - https://ultralytics.com/license
 
+#if !os(visionOS)
 import UIKit
 
 @UIApplicationMain
@@ -14,3 +15,4 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     return true
   }
 }
+#endif

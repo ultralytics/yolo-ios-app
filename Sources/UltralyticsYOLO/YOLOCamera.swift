@@ -7,6 +7,7 @@
 //  YOLOCamera is a SwiftUI wrapper around YOLOView that runs real-time inference on the device camera. It manages
 //  camera setup, frame capture, model loading, and inference, and forwards results through an optional callback.
 
+#if !os(visionOS)
 import AVFoundation
 import SwiftUI
 
@@ -95,3 +96,4 @@ struct YOLOViewRepresentable: UIViewRepresentable {
     uiView.onDetection = onDetection
   }
 }
+#endif

@@ -51,6 +51,7 @@ public final class QRCodeScan {
   }
 }
 
+#if !os(visionOS)
 let physicalLensTypes: [AVCaptureDevice.DeviceType] = [
   .builtInUltraWideCamera,
   .builtInWideAngleCamera,
@@ -708,3 +709,4 @@ extension VideoCapture: ResultsListener, InferenceTimeListener {
     }
   }
 }
+#endif

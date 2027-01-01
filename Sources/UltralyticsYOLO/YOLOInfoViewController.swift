@@ -4,6 +4,7 @@
 //  Licensed under AGPL-3.0. For commercial use, refer to Ultralytics licensing: https://ultralytics.com/license
 //  Access the source code: https://github.com/ultralytics/yolo-ios-app
 
+#if !os(visionOS)
 import SafariServices
 import UIKit
 
@@ -226,3 +227,4 @@ final class YOLOInfoViewController: UIViewController {
     present(safariViewController, animated: true)
   }
 }
+#endif

@@ -297,7 +297,7 @@ public class BasePredictor: Predictor, @unchecked Sendable {
           config.computeUnits = .cpuOnly
         }
         if let functionName {
-          guard #available(iOS 18.0, *) else {
+          guard #available(iOS 18.0, visionOS 2.0, *) else {
             throw PredictorError.functionNameUnavailable
           }
           config.functionName = functionName

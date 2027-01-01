@@ -1,5 +1,6 @@
 // Ultralytics 🚀 AGPL-3.0 License - https://ultralytics.com/license
 
+#if !os(visionOS)
 import UIKit
 
 class SceneDelegate: UIResponder, UIWindowSceneDelegate {
@@ -38,3 +39,4 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     (window?.rootViewController as? ViewController)?.importModel(from: url)
   }
 }
+#endif

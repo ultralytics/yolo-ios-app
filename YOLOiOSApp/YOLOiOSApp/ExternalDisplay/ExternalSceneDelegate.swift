@@ -1,5 +1,6 @@
 // Ultralytics 🚀 AGPL-3.0 License - https://ultralytics.com/license
 
+#if !os(visionOS)
 import UIKit
 
 class ExternalSceneDelegate: UIResponder, UIWindowSceneDelegate {
@@ -25,3 +26,4 @@ class ExternalSceneDelegate: UIResponder, UIWindowSceneDelegate {
     window = nil
   }
 }
+#endif

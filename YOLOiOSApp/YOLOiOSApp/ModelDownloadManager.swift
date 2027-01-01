@@ -104,7 +104,7 @@ struct MobileModelImport: Decodable {
         domain: "ModelImport", code: 2,
         userInfo: [
           NSLocalizedDescriptionKey:
-            "This model requires Core AI on iOS 27 or later. Export Core ML for this device."
+            "This model requires Core AI on iOS 27 or visionOS 27 and later. Export Core ML for this device."
         ])
     }
     return model

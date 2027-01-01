@@ -73,14 +73,16 @@ public final class PoseEstimator: BasePredictor, @unchecked Sendable {
       }
 
       let speed = finishTiming(notify: false)  // before drawing: annotation is excluded from timings
-      let annotatedImage = drawYOLOPoseWithBoxes(
-        ciImage: image,
-        keypointsList: keypointsForImage,
-        confsList: confsList,
-        boundingBoxes: boxes,
-        originalImageSize: inputSize,
-        colors: colors
-      )
+      let annotatedImage =
+        drawsAnnotations
+        ? drawYOLOPoseWithBoxes(
+          ciImage: image,
+          keypointsList: keypointsForImage,
+          confsList: confsList,
+          boundingBoxes: boxes,
+          originalImageSize: inputSize,
+          colors: colors
+        ) : nil
 
       var result = YOLOResult(
         orig_shape: inputSize, boxes: boxes, masks: nil, probs: nil,

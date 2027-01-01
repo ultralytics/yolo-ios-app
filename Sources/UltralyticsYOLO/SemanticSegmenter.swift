@@ -47,8 +47,9 @@ public final class SemanticSegmenter: BasePredictor, @unchecked Sendable {
       speed: 0, names: labels, colors: colors)
     result.speed = finishTiming(notify: false)  // before drawing: annotation is excluded from timings
     applyTimingBreakdown(&result)
-    result.annotatedImage = drawYOLOSemanticSegmentation(
-      ciImage: image, semanticMask: semanticMask?.maskImage)
+    result.annotatedImage =
+      drawsAnnotations
+      ? drawYOLOSemanticSegmentation(ciImage: image, semanticMask: semanticMask?.maskImage) : nil
     if capturesOriginalImage {
       result.originalImage = UIImage(ciImage: image)
     }

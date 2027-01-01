@@ -572,7 +572,7 @@ private final class SpatialStageRenderer {
       }
       addWireframe(
         corners: top, color: color.color, thickness: isSelected ? 0.0068 : 0.0046, dimmed: dimmed)
-      if activePills < 10, let topPt = top.max(by: { $0.y < $1.y }) {
+      if activePills < Self.maxPills, let topPt = top.max(by: { $0.y < $1.y }) {
         let clampedX = max(-stageSize.x * 0.44, min(stageSize.x * 0.44, topPt.x))
         placePill(
           slot: &activePills,

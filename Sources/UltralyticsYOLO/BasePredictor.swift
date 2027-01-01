@@ -58,6 +58,9 @@ public class BasePredictor: Predictor, @unchecked Sendable {
   /// explicitly requests individual masks.
   public var capturesInstanceMasks = false
 
+  /// Whether `predictOnImage` should render a 2D `annotatedImage` (disable on live 3D streams that draw overlays natively).
+  public var drawsAnnotations = true
+
   /// The original camera image captured for the current prediction when `capturesOriginalImage` is enabled.
   var currentOriginalImage: UIImage?
 
@@ -370,19 +373,9 @@ public class BasePredictor: Predictor, @unchecked Sendable {
     sampleBuffer: CMSampleBuffer, onResultsListener: ResultsListener?,
     onInferenceTime: InferenceTimeListener?
   ) {
-    guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
-    predict(
-      pixelBuffer: pixelBuffer, onResultsListener: onResultsListener,
-      onInferenceTime: onInferenceTime)
-  }
-
-  /// Runs real-time inference on a pixel buffer without 2D annotation rendering and delivers results via callbacks.
-  public func predict(
-    pixelBuffer: CVPixelBuffer, onResultsListener: ResultsListener?,
-    onInferenceTime: InferenceTimeListener?
-  ) {
     currentOnResultsListener = onResultsListener
     currentOnInferenceTimeListener = onInferenceTime
+    guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
     currentOriginalImage = capturesOriginalImage ? makeUIImage(from: pixelBuffer) : nil
     guard let request = visionRequest else {
       isUpdating = false

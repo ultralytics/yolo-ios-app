@@ -479,6 +479,8 @@ final class VisionModelController {
   private var activeLoadingEntry: ModelEntry?
   private var staticCIImage: CIImage?
   private var inferenceGeneration: UInt64 = 0
+  private var lastLiveFrameTime: CFTimeInterval = 0
+  private var smoothedLiveFPS: Double = 0
   private var videoPlayer: AVPlayer?
   private var videoOutput: AVPlayerItemVideoOutput?
   private var videoTransform: CGAffineTransform = .identity
@@ -790,15 +792,20 @@ final class VisionModelController {
         } else {
           try? FileManager.default.removeItem(at: movie.url)
         }
+      } else if sourceToken == token {
+        alertMessage = "Failed to open the selected video."
       }
       return
     }
     if let data = try? await item.loadTransferable(type: Data.self),
-      let uiImage = UIImage(data: data), sourceToken == token
+      let uiImage = UIImage(data: data)
     {
+      guard sourceToken == token else { return }
       stopLiveStreams()
       source = .photo
       setStaticImage(uiImage)
+    } else if sourceToken == token {
+      alertMessage = "Failed to open the selected photo."
     }
   }
 
@@ -934,19 +941,26 @@ final class VisionModelController {
 
   private func invalidateResults() {
     inferenceGeneration &+= 1
+    lastLiveFrameTime = 0
+    smoothedLiveFPS = 0
     latestResult = nil
     resultVersion &+= 1
     selectedDetectionIndex = nil
   }
 
   private func setStaticImage(_ uiImage: UIImage) {
-    let ci: CIImage
+    var ci: CIImage
     if let cg = uiImage.cgImage {
       ci = CIImage(cgImage: cg).oriented(CGImagePropertyOrientation(uiImage.imageOrientation))
     } else if let converted = CIImage(image: uiImage) {
       ci = converted
     } else {
       return
+    }
+    let maxEdge = max(ci.extent.width, ci.extent.height)
+    if maxEdge > 1920 {
+      let scale = 1920 / maxEdge
+      ci = ci.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
     }
     staticCIImage = ci
     displayImage = queueCIContext.createCGImage(ci, from: ci.extent)
@@ -996,6 +1010,7 @@ final class VisionModelController {
     inferenceQueue.async { [weak self] in
       guard let self else { return }
       if let predictor = self.predictorBox.predictor {
+        predictor.drawsAnnotations = !isLive
         let result = predictor.predictOnImage(image: image.value)
         let cg =
           isLive ? self.queueCIContext.createCGImage(image.value, from: image.value.extent) : nil
@@ -1004,7 +1019,7 @@ final class VisionModelController {
             !isLive || (self.isLiveSource && !self.isPaused)
           else { return }
           if isLive { self.selectedDetectionIndex = nil }
-          self.publish(result: result, cgImage: cg)
+          self.publish(result: result, cgImage: cg, isLive: isLive)
         }
       }
       let next = self.frameSlot.withLock { slot -> (UncheckedSendable<CIImage>, Bool, UInt64)? in
@@ -1021,14 +1036,28 @@ final class VisionModelController {
     }
   }
 
-  private func publish(result: YOLOResult, cgImage: CGImage?) {
+  private func publish(result: YOLOResult, cgImage: CGImage?, isLive: Bool) {
     if let cgImage {
       displayImage = cgImage
       frameVersion &+= 1
     }
     latestResult = result
     resultVersion &+= 1
-    let fps = result.fps ?? (result.speed > 0 ? 1.0 / result.speed : 0)
+    let fps: Double
+    if isLive {
+      let now = CACurrentMediaTime()
+      let dt = lastLiveFrameTime > 0 ? now - lastLiveFrameTime : 0
+      lastLiveFrameTime = now
+      if dt > 0.001 && dt < 2.0 {
+        let instant = 1.0 / dt
+        smoothedLiveFPS = smoothedLiveFPS > 0 ? smoothedLiveFPS * 0.8 + instant * 0.2 : instant
+        fps = smoothedLiveFPS
+      } else {
+        fps = smoothedLiveFPS > 0 ? smoothedLiveFPS : (result.speed > 0 ? 1.0 / result.speed : 0)
+      }
+    } else {
+      fps = result.speed > 0 ? 1.0 / result.speed : 0
+    }
     fpsText = String(format: "%.1f FPS", fps)
     let total = result.preMs + result.inferenceMs + result.postMs
     breakdownText =

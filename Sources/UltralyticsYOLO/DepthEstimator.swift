@@ -49,8 +49,10 @@ public final class DepthEstimator: BasePredictor, @unchecked Sendable {
       orig_shape: inputSize, boxes: [], depthMap: depthMap, speed: 0, names: labels)
     result.speed = finishTiming(notify: false)
     applyTimingBreakdown(&result)
-    result.annotatedImage = drawYOLOSemanticSegmentation(
-      ciImage: image, semanticMask: depthMap?.image, opacity: 0.6)
+    result.annotatedImage =
+      drawsAnnotations
+      ? drawYOLOSemanticSegmentation(ciImage: image, semanticMask: depthMap?.image, opacity: 0.6)
+      : nil
     if capturesOriginalImage {
       result.originalImage = UIImage(ciImage: image)
     }

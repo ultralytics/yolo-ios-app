@@ -89,6 +89,7 @@ public final class Segmenter: BasePredictor, @unchecked Sendable {
     let limitedObjects = Array(parsed.detectedObjects.prefix(self.numItemsThreshold))
     let boxes = buildBoxes(from: limitedObjects)
 
+    let wantsInstanceMasks = drawsAnnotations || capturesInstanceMasks
     guard
       let processed = generateCombinedMaskImage(
         detectedObjects: limitedObjects, protos: parsed.masks,
@@ -98,9 +99,9 @@ public final class Segmenter: BasePredictor, @unchecked Sendable {
           maskHeight: parsed.masks.shape[2].intValue,
           inputSize: inputSize,
           modelInputSize: modelInputSize),
+        returnIndividualMasks: wantsInstanceMasks,
         colors: colors
-      ),
-      let masks = processed.1
+      )
     else {
       return YOLOResult(
         orig_shape: inputSize, boxes: boxes, speed: finishTiming(notify: false), names: labels,
@@ -108,11 +109,13 @@ public final class Segmenter: BasePredictor, @unchecked Sendable {
     }
 
     let speed = finishTiming(notify: false)  // before drawing: annotation is excluded from timings
-    let annotatedImage = drawYOLOSegmentationWithBoxes(
-      ciImage: image, boxes: boxes, maskImage: processed.0, colors: colors)
+    let annotatedImage =
+      drawsAnnotations
+      ? drawYOLOSegmentationWithBoxes(
+        ciImage: image, boxes: boxes, maskImage: processed.0, colors: colors) : nil
     var result = YOLOResult(
       orig_shape: inputSize, boxes: boxes,
-      masks: Masks(masks: masks, combinedMask: processed.0),
+      masks: Masks(masks: processed.1 ?? [], combinedMask: processed.0),
       annotatedImage: annotatedImage,
       speed: speed, names: labels, colors: colors)
     applyTimingBreakdown(&result)

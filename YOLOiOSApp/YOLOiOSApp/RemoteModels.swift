@@ -119,4 +119,11 @@ func localModelURL(for entry: ModelEntry, taskName: String) -> URL? {
 extension ModelEntry {
   /// Short size letter (`n`, `s`, `m`, `l`, `x`) extracted from the model name (e.g. `"yolo26s-seg"` → `"s"`).
   var sizeTag: String { String(displayName.split(separator: "-")[0].suffix(1)) }
+
+  /// Runtime tags (`" · Custom"`, `" · Core AI"`) shared by iOS, Mac, and visionOS labels.
+  static func runtimeTags(for entry: ModelEntry?) -> String {
+    let isCustom = entry?.installedExtension != nil
+    let isCoreAI = (entry?.installedExtension ?? remoteModelExtension) == "aimodel"
+    return (isCustom ? " · Custom" : "") + (isCoreAI ? " · Core AI" : "")
+  }
 }

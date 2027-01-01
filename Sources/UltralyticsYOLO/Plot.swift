@@ -61,14 +61,14 @@ extension Keypoints {
   ]
 
   /// Color for keypoint `index` (uses the COCO-17 pose palette when `count == 17`).
-  public static func keypointColor(at index: Int, count: Int = 17) -> UIColor {
+  public static func keypointColor(at index: Int, count: Int) -> UIColor {
     count == kptColorIndices.count && index < kptColorIndices.count
       ? posePalette[kptColorIndices[index]] : ultralyticsColors[index % ultralyticsColors.count]
   }
 
   /// Color for limb `index` in `Keypoints.skeleton`.
   public static func limbColor(at index: Int) -> UIColor {
-    posePalette[limbColorIndices[index % limbColorIndices.count]]
+    posePalette[limbColorIndices[index]]
   }
 }
 

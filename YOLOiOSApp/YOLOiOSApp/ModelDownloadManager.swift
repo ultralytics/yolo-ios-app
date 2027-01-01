@@ -43,6 +43,10 @@ struct MobileModelImport: Decodable {
   let downloadUrl: URL
   let expiresAt: String
 
+  var confirmMessage: String {
+    "\(taskName(for: task) ?? task) · \(ByteCountFormatter.string(fromByteCount: size, countStyle: .file))\nDownload for offline use?"
+  }
+
   var entry: ModelEntry {
     ModelEntry(
       displayName: name, identifier: exportId, isLocalBundle: false, remoteURL: nil,
@@ -96,7 +100,7 @@ struct MobileModelImport: Decodable {
         domain: "ModelImport", code: 1,
         userInfo: [
           NSLocalizedDescriptionKey:
-            "This model is unavailable or incompatible. Create a new QR code in Platform."
+            "This model is unavailable or incompatible. Create a new link or QR code in Platform."
         ])
     }
     if model.format == "coreai" && !BasePredictor.isCoreAIAvailable {
@@ -146,6 +150,34 @@ class ModelCacheManager {
     UserDefaults.standard.set(
       try JSONEncoder().encode(customModels.filter { $0.identifier != entry.identifier }),
       forKey: "customModels")
+  }
+
+  /// Downloads and registers a custom Platform model, invoking `completion` on the main queue.
+  func installCustomModel(
+    _ model: MobileModelImport, completion: @escaping (Result<ModelEntry, Error>) -> Void
+  ) {
+    ModelDownloadManager.shared.startDownload(
+      url: model.downloadUrl, fileName: "\(model.exportId).zip", key: model.exportId,
+      modelImport: model
+    ) { success, _ in
+      DispatchQueue.main.async {
+        guard success else {
+          completion(
+            .failure(
+              NSError(
+                domain: "ModelImport", code: 3,
+                userInfo: [
+                  NSLocalizedDescriptionKey:
+                    "Download failed. Check your connection and try a new link or QR code."
+                ])))
+          return
+        }
+        do {
+          try self.saveCustomModel(model.entry)
+          completion(.success(model.entry))
+        } catch { completion(.failure(error)) }
+      }
+    }
   }
 
   func loadModel(

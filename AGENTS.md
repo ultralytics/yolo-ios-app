@@ -56,7 +56,7 @@ The Mac and visionOS apps are the same target built for Mac Catalyst and visionO
 
 ## Pitfalls
 
-- Neither simulator SDK (`iphonesimulator`, `xrsimulator`) ships `CoreAI.framework` (and `xrsimulator` also lacks `ScreenCaptureKit.framework`), so `CoreAIRequest.swift` compiles only in CI's device builds and no simulator test runs it. Keep its one evict-and-retry after `nilError` (stale iOS 27.0 specialization cache).
+- Neither simulator SDK (`iphonesimulator`, `xrsimulator`) ships `CoreAI.framework`, so `CoreAIRequest.swift` compiles only in CI's device builds and no simulator test runs it. Keep its one evict-and-retry after `nilError` (stale iOS 27.0 specialization cache).
 - `useGpu` is a misnomer kept for Flutter parity: for Core ML, `true` is `.cpuAndNeuralEngine` on iOS 16+ (GPU excluded on purpose; don't switch to `.all`) and `.all` on iOS 13–15; for Core AI, `true` prefers the Neural Engine with GPU and CPU still allowed (the default options pick the GPU on a Mac, 2-4x slower); `false` is CPU only for both.
 - YOLO26 NMS-free models ignore `iouThreshold` (`requiresNMS` false), so IoU bugs reproduce only with YOLO11, `nms=None`, or Core AI assets. `confidenceThreshold` reaches Vision NMS only through `ThresholdProvider`; raw-tensor decoders filter in Swift.
 - Two on-device caches, SDK `YOLOModelCache` and app `ModelCacheManager`: replacing release assets in place needs that format's revision bumped in both (`standardizedAssetRevision` and `assetRevision` for Core ML, `standardizedCoreAIAssetRevision` and `coreAIAssetRevision` for Core AI), or devices keep stale models.

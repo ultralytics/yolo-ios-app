@@ -488,11 +488,8 @@ class ViewController: UIViewController, YOLOViewDelegate {
   }
 
   private func refreshModelButton() {
-    // Custom models carry their own format; bundled and official models follow the listed format.
-    let entry = currentModels.first { $0.identifier == currentModelIdentifier }
-    let isCustom = entry?.installedExtension != nil
-    let isCoreAI = (entry?.installedExtension ?? remoteModelExtension) == "aimodel"
-    let tags = (isCustom ? " · Custom" : "") + (isCoreAI ? " · Core AI" : "")
+    let tags = ModelEntry.runtimeTags(
+      for: currentModels.first { $0.identifier == currentModelIdentifier })
     modelsButton.taskLabel.attributedText = NSAttributedString(
       string: currentTask.isEmpty ? " " : "\(currentTask)\(tags)".uppercased(),
       attributes: [.kern: 1])
@@ -549,10 +546,7 @@ class ViewController: UIViewController, YOLOViewDelegate {
           return
         }
         let alert = UIAlertController(
-          title: model.name,
-          message:
-            "\(task) · \(ByteCountFormatter.string(fromByteCount: model.size, countStyle: .file))\nDownload for offline use?",
-          preferredStyle: .alert)
+          title: model.name, message: model.confirmMessage, preferredStyle: .alert)
         alert.addAction(
           UIAlertAction(title: "Cancel", style: .cancel) { _ in
             guard self.currentModelName.isEmpty else { return }
@@ -576,32 +570,18 @@ class ViewController: UIViewController, YOLOViewDelegate {
     currentLoadingEntry = model.entry
     setLoadingState(true, showOverlay: true, canCancel: true)
     downloadProgressView.isHidden = false
-    ModelDownloadManager.shared.startDownload(
-      url: model.downloadUrl, fileName: "\(model.exportId).zip", key: model.exportId,
-      modelImport: model
-    ) { [weak self] success, _ in
-      DispatchQueue.main.async {
-        guard let self else { return }
-        self.isLoadingModel = false
-        self.currentLoadingEntry = nil
-        self.setLoadingState(false)
-        self.resetDownloadProgress()
-        guard success else {
-          self.showImportError(
-            NSError(
-              domain: "ModelImport", code: 3,
-              userInfo: [
-                NSLocalizedDescriptionKey:
-                  "Download failed. Check your connection and scan a new code."
-              ]))
-          return
-        }
-        do {
-          try ModelCacheManager.shared.saveCustomModel(model.entry)
-          let task = taskName(for: model.task)!
-          self.showModelEntries(for: task)
-          self.loadModel(entry: model.entry, forTask: task)
-        } catch { self.showImportError(error) }
+    ModelCacheManager.shared.installCustomModel(model) { [weak self] result in
+      guard let self else { return }
+      self.isLoadingModel = false
+      self.currentLoadingEntry = nil
+      self.setLoadingState(false)
+      self.resetDownloadProgress()
+      switch result {
+      case .success(let entry):
+        let task = taskName(for: model.task)!
+        self.showModelEntries(for: task)
+        self.loadModel(entry: entry, forTask: task)
+      case .failure(let error): self.showImportError(error)
       }
     }
   }

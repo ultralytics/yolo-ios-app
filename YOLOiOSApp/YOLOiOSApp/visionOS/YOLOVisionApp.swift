@@ -12,6 +12,9 @@ import SwiftUI
 import UltralyticsYOLO
 import os
 
+/// Shared Core Image context reused by the spatial stage and inference queue.
+let visionCIContext = CIContext()
+
 @main
 struct YOLOVisionApp: App {
   @State private var controller = VisionModelController()
@@ -491,7 +494,6 @@ final class VisionModelController {
 
   /// Serializes every `BasePredictor` mutation and synchronous inference call off `@MainActor`.
   private let inferenceQueue = DispatchQueue(label: "vision-inference-queue")
-  private let queueCIContext = CIContext()
   private let frameSlot = OSAllocatedUnfairLock(initialState: FrameSlot())
   private let predictorBox = PredictorBox()
 
@@ -558,8 +560,10 @@ final class VisionModelController {
     if !started || isLoadingModel { pendingOpenURL = url } else { importModel(from: url) }
   }
 
-  func selectTask(_ taskName: String) {
-    guard let first = makeModelEntries(for: taskName).first else { return }
+  func selectTask(_ taskName: String, force: Bool = false) {
+    guard force || taskName != currentTask || currentModelName.isEmpty,
+      let first = makeModelEntries(for: taskName).first
+    else { return }
     loadModel(entry: first, forTask: taskName)
   }
 
@@ -573,7 +577,7 @@ final class VisionModelController {
     do {
       try ModelCacheManager.shared.removeCustomModel(entry)
       customModels = ModelCacheManager.shared.customModels
-      if currentModelIdentifier == entry.identifier { selectTask(currentTask) }
+      if currentModelIdentifier == entry.identifier { selectTask(currentTask, force: true) }
     } catch { alertMessage = error.localizedDescription }
   }
 
@@ -699,10 +703,6 @@ final class VisionModelController {
   // MARK: - Platform Custom Model Import
 
   private func importModel(from url: URL) {
-    guard !isLoadingModel else {
-      pendingOpenURL = url
-      return
-    }
     isLoadingModel = true
     loadingMessage = "Checking link..."
     Task {
@@ -949,13 +949,15 @@ final class VisionModelController {
     inferenceGeneration &+= 1
     lastLiveFrameTime = 0
     smoothedLiveFPS = 0
+    fpsText = ""
+    breakdownText = ""
     latestResult = nil
     resultVersion &+= 1
     selectedDetectionIndex = nil
   }
 
   private func setStaticImage(_ uiImage: UIImage) {
-    var ci: CIImage
+    let ci: CIImage
     if let cg = uiImage.cgImage {
       ci = CIImage(cgImage: cg).oriented(CGImagePropertyOrientation(uiImage.imageOrientation))
     } else if let converted = CIImage(image: uiImage) {
@@ -963,16 +965,19 @@ final class VisionModelController {
     } else {
       return
     }
-    let maxEdge = max(ci.extent.width, ci.extent.height)
-    if maxEdge > 1920 {
-      let scale = 1920 / maxEdge
-      ci = ci.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
-    }
-    staticCIImage = ci
-    displayImage = queueCIContext.createCGImage(ci, from: ci.extent)
+    let scaled = Self.capped(ci)
+    staticCIImage = scaled
+    displayImage = visionCIContext.createCGImage(scaled, from: scaled.extent)
     frameVersion &+= 1
     invalidateResults()
-    submitFrame(ci, isLive: false, generation: inferenceGeneration)
+    submitFrame(scaled, isLive: false, generation: inferenceGeneration)
+  }
+
+  private static func capped(_ ci: CIImage) -> CIImage {
+    let maxEdge = max(ci.extent.width, ci.extent.height)
+    guard maxEdge > 1920 else { return ci }
+    let scale = 1920 / maxEdge
+    return ci.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
   }
 
   private func rerunCurrentFrame() {
@@ -992,7 +997,7 @@ final class VisionModelController {
   }
 
   private func submitFrame(_ ci: CIImage, isLive: Bool, generation: UInt64) {
-    let boxed = UncheckedSendable(ci)
+    let boxed = UncheckedSendable(Self.capped(ci))
     let start = frameSlot.withLock { slot -> Bool in
       if slot.busy {
         slot.pending = (boxed, isLive, generation)
@@ -1013,7 +1018,7 @@ final class VisionModelController {
         predictor.drawsAnnotations = !isLive
         let result = predictor.predictOnImage(image: image.value)
         let cg =
-          isLive ? self.queueCIContext.createCGImage(image.value, from: image.value.extent) : nil
+          isLive ? visionCIContext.createCGImage(image.value, from: image.value.extent) : nil
         Task { @MainActor [weak self] in
           guard let self, self.inferenceGeneration == generation,
             !isLive || (self.isLiveSource && !self.isPaused)

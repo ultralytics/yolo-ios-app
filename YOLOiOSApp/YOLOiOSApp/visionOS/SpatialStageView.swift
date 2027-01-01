@@ -91,26 +91,30 @@ private final class SpatialStageRenderer {
   }
 
   @MainActor
-  private struct TextureSlot {
-    var resource: TextureResource?
-    var dims = (0, 0)
-    var task: Task<Void, Never>?
+  private final class TextureSlot {
+    private var resource: TextureResource?
+    private var dims = (0, 0)
+    private var pending: CGImage?
+    private var uploading = false
 
-    mutating func update(cgImage: CGImage, apply: @escaping (TextureResource) -> Void) {
+    func update(cgImage: CGImage, apply: @escaping (TextureResource) -> Void) {
       let newDims = (cgImage.width, cgImage.height)
       if let existing = resource, dims == newDims {
-        let previous = task
-        previous?.cancel()
-        task = Task {
-          await previous?.value
-          guard !Task.isCancelled else { return }
-          try? await existing.replace(using: cgImage, options: .init(semantic: .color))
-        }
+        pending = cgImage
         apply(existing)
+        guard !uploading else { return }
+        uploading = true
+        Task { [weak self] in
+          while let self, self.resource === existing, let next = self.pending {
+            self.pending = nil
+            try? await existing.replace(using: next, options: .init(semantic: .color))
+          }
+          if let self, self.resource === existing { self.uploading = false }
+        }
         return
       }
-      task?.cancel()
-      task = nil
+      pending = nil
+      uploading = false
       guard let created = try? TextureResource(image: cgImage, options: .init(semantic: .color))
       else { return }
       (resource, dims) = (created, newDims)
@@ -133,8 +137,8 @@ private final class SpatialStageRenderer {
       return entity
     }
 
-    mutating func hideUnused(from count: Int? = nil) {
-      let start = count ?? active
+    mutating func hideUnused(all: Bool = false) {
+      let start = all ? 0 : active
       for i in start..<entities.count { entities[i].isEnabled = false }
       active = 0
     }
@@ -158,9 +162,9 @@ private final class SpatialStageRenderer {
   private let classifyCardState = ClassificationCardState()
   private let classifyCardEntity = Entity()
 
-  private var slabTexture = TextureSlot()
-  private var maskTexture = TextureSlot()
-  private var reliefTexture = TextureSlot()
+  private let slabTexture = TextureSlot()
+  private let maskTexture = TextureSlot()
+  private let reliefTexture = TextureSlot()
   private var reliefMesh: LowLevelMesh?
   private var reliefMeshResource: MeshResource?
 
@@ -171,7 +175,6 @@ private final class SpatialStageRenderer {
   private var lastReliefKey = ""
   private var lastReliefTextureKey = ""
 
-  private static let ciContext = CIContext()
   private static let stageMaxWidth: Float = 1.40
   private static let stageMaxHeight: Float = 0.788
   private static let reliefCols = 96
@@ -197,7 +200,7 @@ private final class SpatialStageRenderer {
       [slabEntity, hitEntity, maskEntity, reliefEntity, classifyCardEntity].forEach {
         $0.isEnabled = false
       }
-      hideOverlays(pills: 0, pins: 0)
+      hideOverlays(pins: true)
       lastFrameVersion = .max
       lastMaskResultVersion = .max
       lastOverlayKey = ""
@@ -225,7 +228,7 @@ private final class SpatialStageRenderer {
 
     if task == .depth, let depthMap = result?.depthMap {
       [slabEntity, maskEntity, classifyCardEntity].forEach { $0.isEnabled = false }
-      hideOverlays(pills: 0)
+      hideOverlays()
       lastOverlayKey = ""
       updateDepthRelief(
         image: image, frameVersion: frameVersion, depthMap: depthMap, resultVersion: resultVersion,
@@ -271,7 +274,7 @@ private final class SpatialStageRenderer {
 
     guard let result else {
       classifyCardEntity.isEnabled = false
-      hideOverlays(pills: 0)
+      hideOverlays()
       lastOverlayKey = ""
       return
     }
@@ -314,14 +317,12 @@ private final class SpatialStageRenderer {
     for i in activePills..<pillSlots.count { pillSlots[i].entity.isEnabled = false }
   }
 
-  private func hideOverlays(pills: Int, pins: Int? = nil) {
-    barPool.hideUnused(from: 0)
-    rodPool.hideUnused(from: 0)
-    jointPool.hideUnused(from: 0)
-    for i in pills..<pillSlots.count { pillSlots[i].entity.isEnabled = false }
-    if let pins {
-      for i in pins..<depthPinSlots.count { depthPinSlots[i].entity.isEnabled = false }
-    }
+  private func hideOverlays(pins: Bool = false) {
+    barPool.hideUnused(all: true)
+    rodPool.hideUnused(all: true)
+    jointPool.hideUnused(all: true)
+    for slot in pillSlots { slot.entity.isEnabled = false }
+    if pins { for slot in depthPinSlots { slot.entity.isEnabled = false } }
   }
 
   private func fittedSize(for size: CGSize) -> SIMD2<Float> {
@@ -463,7 +464,7 @@ private final class SpatialStageRenderer {
       ])
     let blended = luminance.applyingFilter(
       "CISoftLightBlendMode", parameters: [kCIInputBackgroundImageKey: scaledDepth])
-    return Self.ciContext.createCGImage(blended, from: photoCI.extent) ?? colormap
+    return visionCIContext.createCGImage(blended, from: photoCI.extent) ?? colormap
   }
 
   private func placeDepthPins(

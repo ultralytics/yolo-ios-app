@@ -1,6 +1,6 @@
 # Ultralytics 🚀 AGPL-3.0 License - https://ultralytics.com/license
 
-# Create a release, publish the iOS, Mac, and visionOS apps to TestFlight, then submit them to the App Store once approved
+# Create a release, publish the iOS, Mac, and visionOS apps to TestFlight, then submit them to the App Store
 
 name: Publish iOS App
 
@@ -29,7 +29,7 @@ jobs:
   release:
     if: github.repository == 'ultralytics/yolo-ios-app' && github.actor == 'glenn-jocher'
     runs-on: ubuntu-latest
-    # Queue per job, so a release waiting for App Store approval doesn't hold up the next one
+    # Queue per job, so a release waiting on App Store processing doesn't hold up the next one
     concurrency:
       group: release
       queue: max
@@ -205,7 +205,7 @@ jobs:
     runs-on: macos-latest # has fastlane
     timeout-minutes: 60
     environment: app-store
-    # A newer release replaces one still waiting for approval
+    # A newer release replaces one still waiting on build processing
     concurrency:
       group: app-store-${{ matrix.platform }}
       cancel-in-progress: true
@@ -215,27 +215,62 @@ jobs:
         platform: [ios, osx, xros]
     permissions: {}
     steps:
-      - name: Submit the latest TestFlight build for review
+      - name: Wait for TestFlight build and submit for review
         env:
           APP_STORE_CONNECT_API_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }} # fastlane API key JSON
           NOTES: ${{ needs.notes.outputs.text }}
+          PLATFORM: ${{ matrix.platform }}
           VERSION: ${{ needs.release.outputs.marketing_version }}
         run: |
-          mkdir -p metadata/default
-          printf '%s\n' "$NOTES" > metadata/default/release_notes.txt
+          mkdir -p "$RUNNER_TEMP/metadata/default" "$RUNNER_TEMP/fastlane"
+          printf '%s\n' "$NOTES" > "$RUNNER_TEMP/metadata/default/release_notes.txt"
           printf '%s' "$APP_STORE_CONNECT_API_KEY" > "$RUNNER_TEMP/key.json"
-          fastlane deliver \
-            --api_key_path "$RUNNER_TEMP/key.json" \
-            --app_identifier com.ultralytics.iDetection \
-            --platform ${{ matrix.platform }} \
-            --app_version "$VERSION" \
-            --metadata_path ./metadata \
-            --skip_binary_upload true \
-            --skip_screenshots true \
-            --run_precheck_before_submit false \
-            --submit_for_review true \
-            --automatic_release true \
-            --force true
+          cat <<'EOF' > "$RUNNER_TEMP/fastlane/Fastfile"
+          require "fastlane_core/build_watcher"
+
+          lane :submit do
+            key = File.join(ENV["RUNNER_TEMP"], "key.json")
+            Spaceship::ConnectAPI.token = Spaceship::ConnectAPI::Token.from(filepath: key)
+            app = Spaceship::ConnectAPI::App.find("com.ultralytics.iDetection")
+            platform = Spaceship::ConnectAPI::Platform.map(ENV["PLATFORM"])
+
+            # Wait for Xcode Cloud to upload and Apple to process this version's build before touching any active review
+            build = FastlaneCore::BuildWatcher.wait_for_build_processing_to_be_complete(
+              app_id: app.id,
+              platform: platform,
+              app_version: ENV["VERSION"],
+              poll_interval: 30,
+              select_latest: true,
+              return_spaceship_testflight_build: false
+            )
+
+            # Cancel any superseded in-progress review so a rapid follow-up version cleanly replaces it
+            if (sub = app.get_in_progress_review_submissions(platform: platform).find(&:includes_app_store_version?))
+              UI.message("Cancelling superseded review submission #{sub.id}...")
+              sub.cancel_submission unless sub.state == Spaceship::ConnectAPI::ReviewSubmission::ReviewSubmissionState::CANCELING
+              loop do
+                break unless app.get_in_progress_review_submissions(platform: platform).any? { |r| r.id == sub.id }
+                sleep(15)
+              end
+            end
+
+            deliver(
+              api_key_path: key,
+              app_identifier: "com.ultralytics.iDetection",
+              platform: ENV["PLATFORM"],
+              app_version: ENV["VERSION"],
+              build_number: build.version,
+              metadata_path: File.join(ENV["RUNNER_TEMP"], "metadata"),
+              skip_binary_upload: true,
+              skip_screenshots: true,
+              run_precheck_before_submit: false,
+              submit_for_review: true,
+              automatic_release: true,
+              force: true
+            )
+          end
+          EOF
+          cd "$RUNNER_TEMP" && fastlane submit
 
   notify:
     needs: [release, testflight]

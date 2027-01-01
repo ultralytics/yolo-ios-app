@@ -150,10 +150,10 @@ public struct DepthMap: @unchecked Sendable {
   public let image: CGImage?
 
   /// 2nd-percentile inverse depth (`1/d`), reused by 3D relief rendering without re-sorting.
-  public var lowDisparity: Float = 0
+  public internal(set) var lowDisparity: Float = 0
 
   /// 98th-percentile inverse depth (`1/d`), reused by 3D relief rendering without re-sorting.
-  public var highDisparity: Float = 0
+  public internal(set) var highDisparity: Float = 0
 }
 
 /// Classification probability results from a YOLO classification model.

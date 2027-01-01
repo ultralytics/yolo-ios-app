@@ -297,13 +297,9 @@ private final class SpatialStageRenderer {
     classifyCardEntity.isEnabled = false
 
     switch task {
-    case .detect:
+    case .detect, .segment:
       renderBoxes(
-        result.boxes, colors: result.colors, stageSize: stageSize,
-        selectedIndex: activeSelection, activePills: &activePills, onSelect: onSelect)
-    case .segment:
-      renderSegmentPills(
-        result.boxes, colors: result.colors, stageSize: stageSize,
+        result.boxes, colors: result.colors, stageSize: stageSize, drawFrames: task == .detect,
         selectedIndex: activeSelection, activePills: &activePills, onSelect: onSelect)
     case .obb:
       renderOBBs(
@@ -381,6 +377,7 @@ private final class SpatialStageRenderer {
     if let existing = slot, dims == newDims {
       task?.cancel()
       task = Task {
+        guard !Task.isCancelled else { return }
         try? await existing.replace(using: cgImage, options: .init(semantic: .color))
       }
       applyMaterial(existing)
@@ -639,6 +636,7 @@ private final class SpatialStageRenderer {
     _ boxes: [Box],
     colors: [ClassColor],
     stageSize: SIMD2<Float>,
+    drawFrames: Bool,
     selectedIndex: Int?,
     activePills: inout Int,
     onSelect: @escaping (Int) -> Void
@@ -647,54 +645,35 @@ private final class SpatialStageRenderer {
       let color = classColor(box.index, colors: colors)
       let isSelected = selectedIndex == index
       let dimmed = selectedIndex != nil && !isSelected
-      // Ground-plane heuristic: boxes lower in the frame step closer toward the viewer without flickering.
-      let z = 0.018 + Float(box.xywhn.maxY) * 0.036 + (isSelected ? 0.024 : 0)
-
       let minX = (Float(box.xywhn.minX) - 0.5) * stageSize.x
       let maxX = (Float(box.xywhn.maxX) - 0.5) * stageSize.x
       let topY = (0.5 - Float(box.xywhn.minY)) * stageSize.y
-      let botY = (0.5 - Float(box.xywhn.maxY)) * stageSize.y
-
-      addWireframe(
-        corners: [
-          SIMD3<Float>(minX, topY, z),
-          SIMD3<Float>(maxX, topY, z),
-          SIMD3<Float>(maxX, botY, z),
-          SIMD3<Float>(minX, botY, z),
-        ],
-        color: color.color, thickness: isSelected ? 0.0076 : 0.0052, dimmed: dimmed)
+      let pillZ: Float
+      if drawFrames {
+        // Ground-plane heuristic: boxes lower in the frame step closer toward the viewer without flickering.
+        let z = 0.018 + Float(box.xywhn.maxY) * 0.036 + (isSelected ? 0.024 : 0)
+        let botY = (0.5 - Float(box.xywhn.maxY)) * stageSize.y
+        addWireframe(
+          corners: [
+            SIMD3<Float>(minX, topY, z),
+            SIMD3<Float>(maxX, topY, z),
+            SIMD3<Float>(maxX, botY, z),
+            SIMD3<Float>(minX, botY, z),
+          ],
+          color: color.color, thickness: isSelected ? 0.0076 : 0.0052, dimmed: dimmed)
+        pillZ = z + 0.014
+      } else {
+        pillZ = 0.044 + (isSelected ? 0.018 : 0)
+      }
 
       if activePills < Self.maxPills {
         let label = DetectionLabelStyle.text(className: box.cls, confidence: CGFloat(box.conf))
         let clampedX = max(-stageSize.x * 0.44, min(stageSize.x * 0.44, (minX + maxX) * 0.5))
         placePill(
           slot: &activePills, text: label, color: color,
-          position: [clampedX, topY + 0.032, z + 0.014],
+          position: [clampedX, topY + (drawFrames ? 0.032 : 0.030), pillZ],
           isSelected: isSelected, dimmed: dimmed, onTap: { onSelect(index) })
       }
-    }
-  }
-
-  private func renderSegmentPills(
-    _ boxes: [Box],
-    colors: [ClassColor],
-    stageSize: SIMD2<Float>,
-    selectedIndex: Int?,
-    activePills: inout Int,
-    onSelect: @escaping (Int) -> Void
-  ) {
-    for (index, box) in boxes.enumerated() where activePills < Self.maxPills {
-      let color = classColor(box.index, colors: colors)
-      let isSelected = selectedIndex == index
-      let dimmed = selectedIndex != nil && !isSelected
-      let cx = (Float(box.xywhn.midX) - 0.5) * stageSize.x
-      let topY = (0.5 - Float(box.xywhn.minY)) * stageSize.y
-      let clampedX = max(-stageSize.x * 0.44, min(stageSize.x * 0.44, cx))
-      let label = DetectionLabelStyle.text(className: box.cls, confidence: CGFloat(box.conf))
-      placePill(
-        slot: &activePills, text: label, color: color,
-        position: [clampedX, topY + 0.030, 0.044 + (isSelected ? 0.018 : 0)],
-        isSelected: isSelected, dimmed: dimmed, onTap: { onSelect(index) })
     }
   }
 
@@ -813,16 +792,15 @@ private final class SpatialStageRenderer {
     return material
   }
 
-  private func borrowBar() -> ModelEntity {
-    if activeBars < barPool.count {
-      defer { activeBars += 1 }
-      return barPool[activeBars]
-    }
-    let bar = ModelEntity(mesh: unitBoxMesh, materials: [])
-    overlayRoot.addChild(bar)
-    barPool.append(bar)
-    activeBars += 1
-    return bar
+  private func borrowEntity(
+    from pool: inout [ModelEntity], active: inout Int, mesh: MeshResource
+  ) -> ModelEntity {
+    defer { active += 1 }
+    if active < pool.count { return pool[active] }
+    let entity = ModelEntity(mesh: mesh, materials: [])
+    overlayRoot.addChild(entity)
+    pool.append(entity)
+    return entity
   }
 
   private func placeBar(
@@ -831,7 +809,7 @@ private final class SpatialStageRenderer {
     let delta = b - a
     let length = simd_length(delta)
     guard length > 0.0005 else { return }
-    let bar = borrowBar()
+    let bar = borrowEntity(from: &barPool, active: &activeBars, mesh: unitBoxMesh)
     bar.model?.materials = [cachedUnlit(for: color, opacity: dimmed ? 0.22 : 0.96)]
     bar.position = (a + b) * 0.5
     bar.scale = SIMD3<Float>(radius * 2, length, radius * 2)
@@ -846,7 +824,7 @@ private final class SpatialStageRenderer {
     let delta = b - a
     let length = simd_length(delta)
     guard length > 0.001 else { return }
-    let wall = borrowBar()
+    let wall = borrowEntity(from: &barPool, active: &activeBars, mesh: unitBoxMesh)
     wall.model?.materials = [cachedUnlit(for: color, opacity: dimmed ? 0.08 : 0.30)]
     wall.position = SIMD3<Float>((a.x + b.x) * 0.5, (a.y + b.y) * 0.5, a.z + height * 0.5)
     wall.scale = SIMD3<Float>(length, 0.0014, height)
@@ -858,15 +836,7 @@ private final class SpatialStageRenderer {
     let delta = b - a
     let length = simd_length(delta)
     guard length > 0.0005 else { return }
-    let rod: ModelEntity
-    if activeRods < rodPool.count {
-      rod = rodPool[activeRods]
-    } else {
-      rod = ModelEntity(mesh: unitCylinderMesh, materials: [])
-      overlayRoot.addChild(rod)
-      rodPool.append(rod)
-    }
-    activeRods += 1
+    let rod = borrowEntity(from: &rodPool, active: &activeRods, mesh: unitCylinderMesh)
     rod.model?.materials = [cachedGlossy(for: color)]
     rod.position = (a + b) * 0.5
     rod.scale = SIMD3<Float>(radius, length, radius)
@@ -875,15 +845,7 @@ private final class SpatialStageRenderer {
   }
 
   private func placeJoint(at position: SIMD3<Float>, radius: Float, color: UIColor) {
-    let joint: ModelEntity
-    if activeJoints < jointPool.count {
-      joint = jointPool[activeJoints]
-    } else {
-      joint = ModelEntity(mesh: unitSphereMesh, materials: [])
-      overlayRoot.addChild(joint)
-      jointPool.append(joint)
-    }
-    activeJoints += 1
+    let joint = borrowEntity(from: &jointPool, active: &activeJoints, mesh: unitSphereMesh)
     joint.model?.materials = [cachedGlossy(for: color)]
     joint.position = position
     joint.scale = SIMD3<Float>(repeating: radius)

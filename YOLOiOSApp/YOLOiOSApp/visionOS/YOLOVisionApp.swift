@@ -568,6 +568,17 @@ final class VisionModelController {
     var needsProcess = false
     weak var inFlightPredictor: BasePredictor?
     var activeRelay: FrameResultRelay?
+
+    mutating func dispatchLatestIfIdle() -> (UncheckedSendable<CVPixelBuffer>, CGAffineTransform)? {
+      guard mode == .running, let latest else { return nil }
+      if busy {
+        needsProcess = true
+        return nil
+      }
+      busy = true
+      needsProcess = false
+      return latest
+    }
   }
 
   var currentTask = "Detect"
@@ -825,17 +836,12 @@ final class VisionModelController {
         predictor.setIouThreshold(iou: iouVal)
         predictor.setNumItemsThreshold(numItems: maxVal)
         self.predictorBox.predictor = predictor
-        let next: (UncheckedSendable<CVPixelBuffer>, CGAffineTransform)? = self.liveState.withLock {
+        let next = self.liveState.withLock {
           $0.generation = max($0.generation, newGen)
           $0.inFlightPredictor = nil
           $0.activeRelay = nil
-          if $0.mode == .running, let latest = $0.latest {
-            $0.busy = true
-            $0.needsProcess = false
-            return latest
-          }
           $0.busy = false
-          return nil
+          return $0.dispatchLatestIfIdle()
         }
         if let (buf, xform) = next {
           self.processLiveBuffer(buf, transform: xform)
@@ -883,16 +889,7 @@ final class VisionModelController {
       predictor.setConfidenceThreshold(confidence: conf)
       predictor.setIouThreshold(iou: iouVal)
       predictor.setNumItemsThreshold(numItems: maxVal)
-      let next: (UncheckedSendable<CVPixelBuffer>, CGAffineTransform)? = self.liveState.withLock {
-        guard $0.mode == .running, let latest = $0.latest else { return nil }
-        if $0.busy {
-          $0.needsProcess = true
-          return nil
-        }
-        $0.busy = true
-        $0.needsProcess = false
-        return latest
-      }
+      let next = self.liveState.withLock { $0.dispatchLatestIfIdle() }
       if let (buf, xform) = next {
         self.processLiveBuffer(buf, transform: xform)
       }
@@ -1263,22 +1260,15 @@ final class VisionModelController {
 
   private func setLiveMode(_ mode: LiveStreamMode) {
     let gen = inferenceGeneration
-    let toDispatch: (UncheckedSendable<CVPixelBuffer>, CGAffineTransform)? = liveState.withLock {
-      $0.mode = mode
-      $0.generation = gen
+    let toDispatch = liveState.withLock { state -> (UncheckedSendable<CVPixelBuffer>, CGAffineTransform)? in
+      state.mode = mode
+      state.generation = gen
       if mode == .stopped {
-        $0.latest = nil
-        $0.needsProcess = false
+        state.latest = nil
+        state.needsProcess = false
         return nil
       }
-      guard mode == .running, let latest = $0.latest else { return nil }
-      if $0.busy {
-        $0.needsProcess = true
-        return nil
-      }
-      $0.busy = true
-      $0.needsProcess = false
-      return latest
+      return state.dispatchLatestIfIdle()
     }
     if let (buf, xform) = toDispatch {
       processLiveBuffer(buf, transform: xform)
@@ -1350,30 +1340,15 @@ final class VisionModelController {
     _ buffer: CVPixelBuffer, transform: CGAffineTransform = .identity
   ) {
     let retained = UncheckedSendable(buffer)
-    let shouldDispatch: Bool = liveState.withLock { state in
-      guard state.mode != .stopped else { return false }
+    let next = liveState.withLock { state -> (UncheckedSendable<CVPixelBuffer>, CGAffineTransform)? in
+      guard state.mode != .stopped else { return nil }
       state.latest = (retained, transform)
-      guard state.mode == .running else {
-        state.needsProcess = true
-        return false
-      }
-      if state.busy {
-        // Recover if an async predictor cleared `isUpdating` on error without calling `on(result:)`.
-        if let predictor = state.inFlightPredictor, !predictor.isUpdating {
-          state.busy = false
-          state.inFlightPredictor = nil
-          state.activeRelay = nil
-        } else {
-          state.needsProcess = true
-          return false
-        }
-      }
-      state.busy = true
-      state.needsProcess = false
-      return true
+      state.needsProcess = true
+      return state.dispatchLatestIfIdle()
     }
-    guard shouldDispatch else { return }
-    processLiveBuffer(retained, transform: transform)
+    if let (buf, xform) = next {
+      processLiveBuffer(buf, transform: xform)
+    }
   }
 
   private nonisolated func processLiveBuffer(
@@ -1436,16 +1411,12 @@ final class VisionModelController {
   }
 
   private nonisolated func finishLiveSlot(predictor: BasePredictor?) {
-    let next: (UncheckedSendable<CVPixelBuffer>, CGAffineTransform)? = liveState.withLock { state in
+    let next = liveState.withLock { state -> (UncheckedSendable<CVPixelBuffer>, CGAffineTransform)? in
       guard state.inFlightPredictor === predictor else { return nil }
       state.inFlightPredictor = nil
       state.activeRelay = nil
-      if state.mode == .running, state.needsProcess, let latest = state.latest {
-        state.needsProcess = false
-        return latest
-      }
       state.busy = false
-      return nil
+      return state.needsProcess ? state.dispatchLatestIfIdle() : nil
     }
     if let (buf, xform) = next {
       processLiveBuffer(buf, transform: xform)
@@ -1667,7 +1638,8 @@ private final class VisionCameraBridge: NSObject, AVCaptureVideoDataOutputSample
       onError(self, "Window capture failed: \(error.localizedDescription)")
     }
 
-    func stream(_: SCStream, didStopWithError error: any Error) {
+    func stream(_ stream: SCStream, didStopWithError error: any Error) {
+      guard streamLock.withLock({ $0 === stream }) else { return }
       onCancel(self)
     }
 

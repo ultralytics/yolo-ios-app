@@ -691,7 +691,8 @@ private final class SpatialStageRenderer {
           (Float(pt.x) - 0.5) * stageSize.x, (0.5 - Float(pt.y)) * stageSize.y, 0.002)
       }
       // Larger oriented objects rise into taller translucent glass walls like an architect's model.
-      let span = simd_length(baseCorners[1] - baseCorners[0]) + simd_length(baseCorners[2] - baseCorners[1])
+      let span =
+        simd_length(baseCorners[1] - baseCorners[0]) + simd_length(baseCorners[2] - baseCorners[1])
       let wallHeight: Float = min(0.052, 0.020 + span * 0.06) + (isSelected ? 0.016 : 0)
       let topCorners = baseCorners.map { SIMD3<Float>($0.x, $0.y, $0.z + wallHeight) }
 

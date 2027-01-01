@@ -47,8 +47,8 @@ struct SpatialStageView: View {
         .onChanged { value in
           let start = dragStart ?? (yaw, pitch)
           dragStart = start
-          yaw = max(-0.55, min(0.55, start.yaw + Float(value.translation.width) * 0.005))
-          pitch = max(-0.52, min(0.45, start.pitch + Float(value.translation.height) * 0.005))
+          yaw = max(-0.16, min(0.16, start.yaw + Float(value.translation.width) * 0.004))
+          pitch = max(-0.20, min(0.20, start.pitch + Float(value.translation.height) * 0.004))
         }
         .onEnded { _ in dragStart = nil }
     )
@@ -57,7 +57,7 @@ struct SpatialStageView: View {
         .onChanged { value in
           let start = pinchStart ?? zoom
           pinchStart = start
-          zoom = max(0.65, min(1.25, start * Float(value.magnification)))
+          zoom = max(0.65, min(1.04, start * Float(value.magnification)))
         }
         .onEnded { _ in pinchStart = nil }
     )

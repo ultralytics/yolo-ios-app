@@ -373,9 +373,9 @@ public class BasePredictor: Predictor, @unchecked Sendable {
     sampleBuffer: CMSampleBuffer, onResultsListener: ResultsListener?,
     onInferenceTime: InferenceTimeListener?
   ) {
+    guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
     currentOnResultsListener = onResultsListener
     currentOnInferenceTimeListener = onInferenceTime
-    guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
     currentOriginalImage = capturesOriginalImage ? makeUIImage(from: pixelBuffer) : nil
     guard let request = visionRequest else {
       isUpdating = false

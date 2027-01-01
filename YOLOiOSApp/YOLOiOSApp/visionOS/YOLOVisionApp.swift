@@ -514,9 +514,7 @@ final class VisionModelController {
     }
   }
 
-  var shareableImage: UIImage? {
-    latestResult?.annotatedImage ?? displayImage.map(UIImage.init(cgImage:))
-  }
+  var shareableImage: UIImage? { latestResult?.annotatedImage }
 
   var runtimeLabel: String {
     let entry = customModels.first { $0.identifier == currentModelIdentifier }
@@ -826,8 +824,12 @@ final class VisionModelController {
         self.alertMessage = "Camera access was denied."
         return
       }
-      let bridge = VisionCameraBridge { [weak self] buffer in
-        self?.submitLiveBuffer(buffer, transform: .identity)
+      let bridge = VisionCameraBridge { [weak self] bridge, buffer in
+        let boxed = UncheckedSendable(CIImage(cvPixelBuffer: buffer))
+        Task { @MainActor [weak self] in
+          guard let self, self.cameraBridge === bridge else { return }
+          self.submitLiveCIImage(boxed.value)
+        }
       }
       let started = await bridge.start()
       guard self.sourceToken == token else {
@@ -908,7 +910,11 @@ final class VisionModelController {
           let buffer = output.pixelBufferAndDisplayTime(forItemTime: time).pixelBuffer
         {
           let xform = self.videoTransform
-          buffer.withUnsafeBuffer { self.submitLiveBuffer($0, transform: xform) }
+          buffer.withUnsafeBuffer { pixelBuffer in
+            var ci = CIImage(cvPixelBuffer: pixelBuffer)
+            if !xform.isIdentity { ci = ci.oriented(Self.exifOrientation(for: xform)) }
+            self.submitLiveCIImage(ci)
+          }
         }
       }
     }
@@ -979,16 +985,10 @@ final class VisionModelController {
     }
   }
 
-  private nonisolated func submitLiveBuffer(_ buffer: CVPixelBuffer, transform: CGAffineTransform) {
-    var ci = CIImage(cvPixelBuffer: buffer)
-    if !transform.isIdentity { ci = ci.oriented(Self.exifOrientation(for: transform)) }
-    let boxed = UncheckedSendable(ci)
-    Task { @MainActor [weak self] in
-      guard let self, self.isLiveSource else { return }
-      self.frameSlot.withLock { $0.lastLive = boxed.value }
-      guard !self.isPaused else { return }
-      self.submitFrame(boxed.value, isLive: true, generation: self.inferenceGeneration)
-    }
+  private func submitLiveCIImage(_ ci: CIImage) {
+    frameSlot.withLock { $0.lastLive = ci }
+    guard !isPaused else { return }
+    submitFrame(ci, isLive: true, generation: inferenceGeneration)
   }
 
   private func submitFrame(_ ci: CIImage, isLive: Bool, generation: UInt64) {
@@ -1108,14 +1108,16 @@ private final class VisionCameraBridge: NSObject, AVCaptureVideoDataOutputSample
 {
   private let session = AVCaptureSession()
   private let queue = DispatchQueue(label: "vision-camera-queue")
-  private let onFrame: @Sendable (CVPixelBuffer) -> Void
+  private let onFrame: @Sendable (VisionCameraBridge, CVPixelBuffer) -> Void
 
-  init(onFrame: @escaping @Sendable (CVPixelBuffer) -> Void) { self.onFrame = onFrame }
+  init(onFrame: @escaping @Sendable (VisionCameraBridge, CVPixelBuffer) -> Void) {
+    self.onFrame = onFrame
+  }
 
   func start() async -> Bool {
     await withCheckedContinuation { continuation in
       queue.async { [self] in
-        let external = AVCaptureDevice.DiscoverySession(
+        let discovered = AVCaptureDevice.DiscoverySession(
           deviceTypes: [.external, .builtInWideAngleCamera], mediaType: .video,
           position: .unspecified
         ).devices.first
@@ -1125,7 +1127,7 @@ private final class VisionCameraBridge: NSObject, AVCaptureVideoDataOutputSample
           kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
         ]
         output.setSampleBufferDelegate(self, queue: queue)
-        guard let device = external ?? AVCaptureDevice.systemPreferredCamera,
+        guard let device = discovered ?? AVCaptureDevice.systemPreferredCamera,
           let input = try? AVCaptureDeviceInput(device: device),
           session.canAddInput(input), session.canAddOutput(output)
         else {
@@ -1147,6 +1149,6 @@ private final class VisionCameraBridge: NSObject, AVCaptureVideoDataOutputSample
   func captureOutput(
     _: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from _: AVCaptureConnection
   ) {
-    if let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) { onFrame(buffer) }
+    if let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) { onFrame(self, buffer) }
   }
 }

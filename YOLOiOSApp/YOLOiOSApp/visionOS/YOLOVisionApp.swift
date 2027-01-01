@@ -1260,7 +1260,8 @@ final class VisionModelController {
 
   private func setLiveMode(_ mode: LiveStreamMode) {
     let gen = inferenceGeneration
-    let toDispatch = liveState.withLock { state -> (UncheckedSendable<CVPixelBuffer>, CGAffineTransform)? in
+    let toDispatch = liveState.withLock {
+      state -> (UncheckedSendable<CVPixelBuffer>, CGAffineTransform)? in
       state.mode = mode
       state.generation = gen
       if mode == .stopped {
@@ -1340,7 +1341,8 @@ final class VisionModelController {
     _ buffer: CVPixelBuffer, transform: CGAffineTransform = .identity
   ) {
     let retained = UncheckedSendable(buffer)
-    let next = liveState.withLock { state -> (UncheckedSendable<CVPixelBuffer>, CGAffineTransform)? in
+    let next = liveState.withLock {
+      state -> (UncheckedSendable<CVPixelBuffer>, CGAffineTransform)? in
       guard state.mode != .stopped else { return nil }
       state.latest = (retained, transform)
       state.needsProcess = true
@@ -1411,7 +1413,8 @@ final class VisionModelController {
   }
 
   private nonisolated func finishLiveSlot(predictor: BasePredictor?) {
-    let next = liveState.withLock { state -> (UncheckedSendable<CVPixelBuffer>, CGAffineTransform)? in
+    let next = liveState.withLock {
+      state -> (UncheckedSendable<CVPixelBuffer>, CGAffineTransform)? in
       guard state.inFlightPredictor === predictor else { return nil }
       state.inFlightPredictor = nil
       state.activeRelay = nil

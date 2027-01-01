@@ -94,9 +94,9 @@ func makeModelEntries(for taskName: String, localFiles: [String]? = nil) -> [Mod
 }
 
 /// Official models grouped by task in canonical order (filtering out custom/extra bundled models).
-func officialModelGroups(localFiles: [String: [String]]? = nil) -> [
-  (task: String, entries: [ModelEntry])
-] {
+func officialModelGroups(localFiles: [String: [String]]? = nil) -> [(
+  task: String, entries: [ModelEntry]
+)] {
   appTasks.compactMap { task in
     let names = Set((remoteModelsInfo[task.name] ?? []).map { $0.modelName.lowercased() })
     let entries = makeModelEntries(for: task.name, localFiles: localFiles?[task.name]).filter {

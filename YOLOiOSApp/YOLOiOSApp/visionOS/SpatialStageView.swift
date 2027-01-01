@@ -380,7 +380,9 @@
       let newDims = (cgImage.width, cgImage.height)
       if let existing = slot, dims == newDims {
         task?.cancel()
-        task = Task { try? await existing.replace(using: cgImage, options: .init(semantic: .color)) }
+        task = Task {
+          try? await existing.replace(using: cgImage, options: .init(semantic: .color))
+        }
         applyMaterial(existing)
         return
       }
@@ -792,7 +794,8 @@
       }
       .buttonStyle(.plain)
       .background(
-        state.isSelected ? Color(uiColor: state.color.color).opacity(0.85) : Color.black.opacity(0.55),
+        state.isSelected
+          ? Color(uiColor: state.color.color).opacity(0.85) : Color.black.opacity(0.55),
         in: Capsule()
       )
       .foregroundStyle(state.isSelected ? Color(uiColor: state.color.textColor) : .white)

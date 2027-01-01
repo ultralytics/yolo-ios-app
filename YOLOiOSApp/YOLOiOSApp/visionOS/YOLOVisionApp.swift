@@ -977,7 +977,8 @@
     private func setStaticImage(_ uiImage: UIImage) {
       let ci: CIImage
       if let cgImage = uiImage.cgImage {
-        ci = CIImage(cgImage: cgImage).oriented(CGImagePropertyOrientation(uiImage.imageOrientation))
+        ci = CIImage(cgImage: cgImage).oriented(
+          CGImagePropertyOrientation(uiImage.imageOrientation))
       } else if let converted = CIImage(image: uiImage) {
         ci = converted
       } else {
@@ -1247,7 +1248,8 @@
       func contentSharingPicker(
         _: SCContentSharingPicker, didUpdateWith filter: SCContentFilter, for _: SCStream?
       ) {
-        let stream = SCStream(filter: filter, configuration: SCStreamConfiguration(), delegate: self)
+        let stream = SCStream(
+          filter: filter, configuration: SCStreamConfiguration(), delegate: self)
         let previous = streamLock.withLock { s -> SCStream? in
           defer { s = stream }
           return s
